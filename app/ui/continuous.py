@@ -6,15 +6,17 @@ são desenhados como faixas vazias com uma alça na parte de baixo, que o
 usuário arrasta para aumentar ou diminuir o espaço. Espaços travados mostram um
 cadeado (e não têm alça); um espaço removido e travado vira só uma linha.
 Trechos alinhados pelo usuário ("Alinhar seleções") ganham uma barra na margem.
+Parágrafos movidos ganham uma barra roxa e um selo "comparar"; o lugar onde o
+parágrafo estaria no outro PDF (normalmente um espaço) ganha o mesmo selo.
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from app.i18n import tr
@@ -30,6 +32,7 @@ GAP_LOCKED = QColor(40, 88, 168)
 REGION_PENDING = QColor(37, 99, 235, 70)    # trecho escolhido, esperando o do outro PDF
 REGION_BLOCK = QColor(16, 150, 120)         # trecho alinhado pelo usuário
 REGION_BAR = 4
+MOVED = QColor(124, 58, 237)                # parágrafo movido (roxo)
 HANDLE_HEIGHT = 8       # pixels da alça (parte de baixo do espaço)
 MIN_GAP_FOR_HANDLE = 4  # espaços menores ainda mostram a alça (com esta altura mínima)
 
@@ -92,6 +95,62 @@ class ContinuousCanvas(QWidget):
             top, bottom = self.region_span(mark)
             if top - 2 <= y <= bottom + 2:
                 return mark[5]
+        return None
+
+    # --- parágrafos movidos ----------------------------------------------------------
+    def _small_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPointSizeF(max(font.pointSizeF() - 1, 7))
+        return font
+
+    def moved_badges(self) -> List[Tuple[QRectF, int, str, str, Optional[float]]]:
+        """Selos dos parágrafos movidos: (retângulo, número, tipo, texto, linha tracejada em y ou None)."""
+        layout = self.layout_strip
+        if layout is None:
+            return []
+        metrics = QFontMetricsF(self._small_font())
+        left = max((self.width() - self.page_width) / 2, 0)
+        height = metrics.height() + 6
+        out = []
+        for mark in self.pane.region_marks:
+            kind = mark[4]
+            if kind not in ("moved", "moved_to"):
+                continue
+            number, label = mark[5]
+            text = metrics.elidedText(f"⇄ {label} · {tr('comparar')}", Qt.TextElideMode.ElideMiddle,
+                                      max(self.page_width - 24, 40))
+            width = metrics.horizontalAdvance(text) + 14
+            line = None
+            if kind == "moved":
+                top, _ = self.region_span(mark)     # no espaço entre o parágrafo e o anterior
+                rect = QRectF(left + self.page_width - width - 6, max(top - height / 2, 0), width, height)
+            else:
+                y = layout.to_strip(mark[0], mark[1])
+                gap = next((p for p in layout.gaps() if abs(p.bottom - y) < 1.5 and p.height >= height + 4), None)
+                if gap is not None:
+                    rect = QRectF(left + 8, gap.top + 3, width, height)
+                else:
+                    rect = QRectF(left + 8, y - height / 2, width, height)
+                    line = y
+            out.append((rect, number, kind, text, line))
+        return out
+
+    def moved_badge_at(self, x: float, y: float) -> Optional[int]:
+        for rect, number, _, _, _ in self.moved_badges():
+            if rect.adjusted(-2, -2, 2, 2).contains(QPointF(x, y)):
+                return number
+        return None
+
+    def moved_at(self, x: float, y: float) -> Optional[int]:
+        """Parágrafo movido sob o ponto (selo ou o próprio parágrafo), para o menu do botão direito."""
+        number = self.moved_badge_at(x, y)
+        if number is not None:
+            return number
+        for mark in self.pane.region_marks:
+            if mark[4] == "moved":
+                top, bottom = self.region_span(mark)
+                if top - 2 <= y <= bottom + 2:
+                    return mark[5][0]
         return None
 
     # --- imagens das páginas --------------------------------------------------------
@@ -212,16 +271,37 @@ class ContinuousCanvas(QWidget):
             a, b = pane.region_drag
             bands.append((min(a, b), max(a, b), "pending"))
         for top, bottom, kind in bands:
-            if bottom < area.top() - 2 or top > area.bottom() + 2:
+            if bottom < area.top() - 2 or top > area.bottom() + 2 or kind == "moved_to":
                 continue
             if kind == "pending":
                 painter.fillRect(QRectF(left, top, self.page_width, max(bottom - top, 2)), REGION_PENDING)
                 continue
+            color = MOVED if kind == "moved" else REGION_BLOCK
             bar = QRectF(max(left - REGION_BAR - 4, 0), top, REGION_BAR, max(bottom - top, 2))
-            painter.fillRect(bar, REGION_BLOCK)
-            tint = QColor(REGION_BLOCK)
+            painter.fillRect(bar, color)
+            tint = QColor(color)
             tint.setAlpha(18)
             painter.fillRect(QRectF(left, top, self.page_width, max(bottom - top, 2)), tint)
+        self._paint_moved_badges(painter, area, left)
+
+    def _paint_moved_badges(self, painter: QPainter, area: QRect, left: float) -> None:
+        badges = self.moved_badges()
+        if not badges:
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(self._small_font())
+        for rect, _, _, text, line in badges:
+            if rect.bottom() < area.top() - 2 or rect.top() > area.bottom() + 2:
+                continue
+            if line is not None:
+                painter.setPen(QPen(MOVED, 1.2, Qt.PenStyle.DashLine))
+                painter.drawLine(QPointF(left, line), QPointF(left + self.page_width, line))
+            painter.setPen(QPen(MOVED, 1))
+            painter.setBrush(QColor(255, 255, 255, 235))
+            painter.drawRoundedRect(rect, 4, 4)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+        painter.restore()
 
     def visible_band(self) -> QRect:
         return self.visibleRegion().boundingRect()

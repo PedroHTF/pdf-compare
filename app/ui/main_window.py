@@ -67,6 +67,7 @@ from app.services.compare_scope import (
 )
 from app.services.content_align import (
     AlignmentStore,
+    Move,
     PairMatch,
     align_pages,
     build_rows,
@@ -108,6 +109,7 @@ from app.services.workspace import (
 from app.ui.export_dialog import ANNOTATED, CURRENT_PAGES, SCOPE_ALL, SIDE_BY_SIDE, ExportChoice, ExportDialog
 from app.ui.mark_widgets import MarkStyleBar, kind_label, stamp_label
 from app.ui.marks_panel import MarksPanel
+from app.ui.moved_dialog import MovedDialog
 from app.ui.pane import (
     FIT_PAGE,
     FIT_WIDTH,
@@ -202,6 +204,8 @@ class MainWindow(QMainWindow):
         self._jump_to_first_diff = False
         self.align_store = AlignmentStore(self.data_dir / "alinhamentos")
         self._matches: Dict[tuple, PairMatch] = {}   # comparação de linhas por par de PDFs (em memória)
+        self._moved: List[Tuple[int, Move]] = []     # parágrafos movidos: (PDF comparado com a referência, Move)
+        self._moved_dialog: Optional[MovedDialog] = None
         self.ignored_pages = IgnoredPagesStore(self.data_dir / "paginas_ignoradas.json")
         self._scoped: Dict[tuple, object] = {}       # índices sem cabeçalho/rodapé/páginas ignoradas
         self._geometry: Dict[int, list] = {}         # geometria das páginas por PDF (uid)
@@ -322,6 +326,8 @@ class MainWindow(QMainWindow):
             tr("Arraste sobre um trecho em um PDF e depois sobre o trecho correspondente em outro: "
                "os dois ficam alinhados na rolagem contínua"), checkable=True)
         self.act_align_regions.setIconText(tr("Alinhar seleções"))
+        self.act_moved = self._action(tr("Parágrafos &movidos…"), self.show_moved, ["Ctrl+Shift+P"],
+                                      tr("Parágrafos que mudaram de lugar entre os PDFs, comparados lado a lado"))
         self.act_unlock_gaps = self._action(tr("Destravar todos os espaços"), self.unlock_all_gaps, [],
                                             tr("Os espaços travados voltam a poder ser ajustados e "
                                                "“Realinhar” passa a desfazê-los"))
@@ -476,6 +482,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_realign)
         m.addAction(self.act_content_align)
         m.addAction(self.act_align_regions)
+        m.addAction(self.act_moved)
         m.addAction(self.act_unlock_gaps)
         m.addSeparator()
         m.addActions([self.act_find, self.act_hit_next, self.act_hit_prev])
@@ -905,6 +912,7 @@ class MainWindow(QMainWindow):
             pane.gap_resized.connect(self._on_gap_resized)
             pane.point_picked.connect(self._on_point_picked)
             pane.region_picked.connect(self._on_region_picked)
+            pane.moved_clicked.connect(lambda _index, number: self.show_moved(number))
             pane.relayout_requested.connect(self._on_relayout)
             pane.page_flip.connect(self._on_page_flip)
             pane.scope_provider = lambda page, i=i: self.scope_marks(i, page)
@@ -1228,6 +1236,7 @@ class MainWindow(QMainWindow):
                                                    or not self.act_content_align.isChecked()):
             self._set_region_mode(False)
         self.act_unlock_gaps.setEnabled(has and self._has_locked_gaps())
+        self.act_moved.setEnabled(has and self.nav.by_rows and bool(self._moved))
         if self.nav.by_rows:
             self.act_realign.setEnabled(has and self._has_manual_alignment())
             self.act_realign.setToolTip(tr("Desfazer os ajustes manuais do alinhamento por conteúdo (Ctrl+L)"))
@@ -1297,6 +1306,7 @@ class MainWindow(QMainWindow):
             ("Ctrl+Shift+M", tr("Mostrar/ocultar a lista de marcações")),
             ("Ctrl+Shift+L", tr("Alinhar por conteúdo")),
             ("Ctrl+Shift+A", tr("Alinhar seleções: arraste sobre um trecho em cada PDF")),
+            ("Ctrl+Shift+P", tr("Parágrafos movidos")),
             ("Ctrl+Shift+C", tr("Rolagem contínua")),
             ("Ctrl+Shift+V", tr("Diferença visual")),
             ("Ctrl+Shift+R", tr("Relatório de diferenças")),
@@ -2004,6 +2014,10 @@ class MainWindow(QMainWindow):
             for pane in self.panes:
                 pane.invalidate()
                 pane.canvas.invalidate()
+        if compare.align_similarity != old.align_similarity:
+            self._align_version += 1            # notas novas: refaz o alinhamento por conteúdo
+            self.update_alignment()
+            self.refresh()
         if compare.batch_size != old.batch_size:
             self._batch_signature = None        # novo tamanho de lote: replaneja
             self._realign_pending = False
@@ -2575,11 +2589,11 @@ class MainWindow(QMainWindow):
         if ia is None or ib is None or not ia.complete or not ib.complete:
             return None
         key = (self._compare_fingerprint(a), self._compare_fingerprint(b), self.indexer.ocr_enabled,
-               self.indexer.ocr_language, self.compare.scope.key())
+               self.indexer.ocr_language, self.compare.scope.key(), self.compare.align_similarity)
         if key not in self._matches:
             if len(self._matches) > 30:
                 self._matches.clear()
-            self._matches[key] = match_lines(ia, ib)
+            self._matches[key] = match_lines(ia, ib, self.compare.align_similarity / 100)
         return self._matches[key]
 
     def toggle_content_align(self) -> None:
@@ -2591,10 +2605,12 @@ class MainWindow(QMainWindow):
         """Liga, desliga ou recalcula o alinhamento por conteúdo (páginas lado a lado)."""
         primary = self.reference_index()
         if not self.act_content_align.isChecked() or len(self.sessions) < 2:
+            self._set_moved([])
             if self.nav.by_rows:
                 self.nav.set_rows(None, follow=primary)
             return
         pairs = {}
+        moved: List[Tuple[int, Move]] = []
         for j in range(len(self.sessions)):
             if j == primary:
                 continue
@@ -2605,6 +2621,8 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(tr("Alinhando por conteúdo… aguardando a leitura dos PDFs."), 4000)
                 return   # tenta de novo quando a leitura terminar
             pairs[j] = align_pages(match, self.align_store.manual_pages(key))
+            moved += [(j, move) for move in match.moves]
+        self._set_moved(moved)
         rows = build_rows([s.page_count for s in self.sessions], primary, pairs)
         if rows != self.nav.rows:
             self.nav.set_rows(rows, follow=primary)
@@ -2613,7 +2631,9 @@ class MainWindow(QMainWindow):
             missing = sum(1 for row in rows if row[primary] is not None and None in row)
             self.statusBar().showMessage(
                 tr("Alinhado por conteúdo: {extra} posição(ões) com páginas incluídas e {missing} com páginas "
-                   "removidas em relação a {name}.", extra=extra, missing=missing, name=self.sessions[primary].name),
+                   "removidas em relação a {name}.", extra=extra, missing=missing, name=self.sessions[primary].name)
+                + (" " + tr("{n} parágrafo(s) mudou(aram) de lugar (Navegar › Parágrafos movidos).", n=len(moved))
+                   if moved else ""),
                 6000)
 
     def nudge_alignment(self, index: int, delta: int = 0, target: Optional[int] = None) -> None:
@@ -2918,10 +2938,85 @@ class MainWindow(QMainWindow):
             key = self._gap_key(index)
             for b in self.align_store.manual_blocks(key) if key else []:
                 marks.append((b[4], b[5], b[6], b[7], "block", (index, b)))
+        marks += self._moved_marks(index)
         if self._region_pick is not None and self._region_pick[0] == index:
             _, (sp, sy), (ep, ey) = self._region_pick
             marks.append((sp, sy, ep, ey, "pending", None))
         return marks
+
+    # --- parágrafos movidos ----------------------------------------------------------------
+    def _set_moved(self, moved: List[Tuple[int, Move]]) -> None:
+        if moved == self._moved:
+            return
+        self._moved = moved
+        if self._moved_dialog is not None and self._moved_dialog.isVisible():
+            self._moved_dialog.set_items(moved, [s.name for s in self.sessions], self.reference_index())
+
+    def _moved_marks(self, index: int) -> list:
+        """Marcas da rolagem contínua: o parágrafo movido e o lugar onde ele estaria, nos dois PDFs.
+
+        Cada marca: (pág. início, y, pág. fim, y, "moved" ou "moved_to", (número, rótulo)).
+        """
+        if not self.nav.by_rows:
+            return []
+        primary = self.reference_index()
+        marks = []
+        for number, (doc, move) in enumerate(self._moved):
+            if index == primary:
+                other = self.sessions[doc].name
+                marks.append((*move.a, "moved", (number, tr("Movido · em {name} está na pág. {page}",
+                                                            name=other, page=move.b[0] + 1))))
+                marks.append((*move.a_target, *move.a_target, "moved_to",
+                               (number, tr("Em {name}, o parágrafo da pág. {page} fica aqui",
+                                           name=other, page=move.a[0] + 1))))
+            elif index == doc:
+                ref = self.sessions[primary].name
+                marks.append((*move.b, "moved", (number, tr("Movido · em {name} estava na pág. {page}",
+                                                            name=ref, page=move.a[0] + 1))))
+                marks.append((*move.b_target, *move.b_target, "moved_to",
+                               (number, tr("Em {name}, o parágrafo da pág. {page} ficava aqui",
+                                           name=ref, page=move.b[0] + 1))))
+        return marks
+
+    def show_moved(self, number: int = 0) -> None:
+        """Abre (ou traz para a frente) a lista dos parágrafos movidos, no parágrafo `number`."""
+        if not self._moved:
+            self.statusBar().showMessage(tr("Nenhum parágrafo movido (ligue Alinhar por conteúdo)."), 4000)
+            return
+        colors = {k: to_hex(c) for k, c in self.prefs.diff_colors().items()}
+        names = [s.name for s in self.sessions]
+        if self._moved_dialog is None:
+            self._moved_dialog = MovedDialog(self._moved, names, self.reference_index(), colors,
+                                             self.show_moved_location, self)
+        else:
+            self._moved_dialog.colors = colors
+            self._moved_dialog.set_items(self._moved, names, self.reference_index(), number)
+        self._moved_dialog.select(number)
+        self._moved_dialog.show()
+        self._moved_dialog.raise_()
+        self._moved_dialog.activateWindow()
+
+    def show_moved_location(self, number: int, side: str) -> None:
+        """Leva a visualização até o parágrafo movido (lado "a": na referência; "b": no outro PDF)."""
+        if not 0 <= number < len(self._moved):
+            return
+        doc, move = self._moved[number]
+        index = self.reference_index() if side == "a" else doc
+        page, y = (move.a if side == "a" else move.b)[:2]
+        if self.act_continuous.isChecked() and index < len(self.panes):
+            layouts = self.strip_layouts()
+            pane = self.panes[index]
+            value = layouts[index].to_strip(page, y) - pane.scroll.viewport().height() * 0.25
+            pane.scroll_to_strip(value)
+            self._on_strip_scrolled(index, pane.strip_value())
+            for p in self.panes:
+                p.canvas.update()
+            return
+        row = self.nav.row_of(index, page)
+        if row is not None:
+            self.nav.go_to(row)
+            self._strip_position = None
+            self.refresh()
 
     def _refresh_region_marks(self, update: bool = True) -> None:
         for i, pane in enumerate(self.panes):
@@ -3240,6 +3335,10 @@ class MainWindow(QMainWindow):
             if block is not None:
                 undo_block = menu.addAction(tr("Desfazer o alinhamento deste trecho"))
                 gap_actions[undo_block] = lambda: self.remove_block(block)
+            moved = self.panes[index].last_context_moved
+            if moved is not None:
+                compare_moved = menu.addAction(tr("Comparar o parágrafo movido"))
+                gap_actions[compare_moved] = lambda: self.show_moved(moved)
             menu.addSeparator()
         ignore = None
         if page is not None and self.annotation_key(index):

@@ -15,6 +15,9 @@ from app.services.diff_batches import DEFAULT_BATCH_SIZE, DEFAULT_RETENTION_DAYS
 from app.services.text_diff import ADDED, CHANGED, REMOVED
 from app.services.visual_diff import DEFAULT_SENSITIVITY, VISUAL
 
+DEFAULT_ALIGN_SIMILARITY = 70   # % (ver content_align.DEFAULT_THRESHOLD)
+MIN_ALIGN_SIMILARITY = 40
+
 DEFAULT_DIFF_COLORS: Dict[str, Color] = {
     ADDED: (52 / 255, 168 / 255, 83 / 255),     # verde
     REMOVED: (234 / 255, 67 / 255, 53 / 255),   # vermelho
@@ -77,6 +80,7 @@ class CompareSettings:
     right: float = 0.0                      # % ignorada à direita
     follow_alignment: bool = True           # a comparação segue os trechos/páginas alinhados à mão
     page_only: bool = False                 # comparar só a página atual (em vez do documento inteiro)
+    align_similarity: int = DEFAULT_ALIGN_SIMILARITY   # % mínimo de semelhança entre parágrafos (alinhamento)
 
     @property
     def scope(self) -> CompareScope:
@@ -131,6 +135,8 @@ class Preferences:
             right=self._float("compare/right", d.right, 0, MAX_ZONE),
             follow_alignment=self._bool("compare/follow_alignment", d.follow_alignment),
             page_only=self._bool("compare/page_only", d.page_only),
+            align_similarity=self._int("compare/align_similarity", d.align_similarity,
+                                       MIN_ALIGN_SIMILARITY, 100),
         )
 
     def _float(self, key: str, default: float, low: float, high: float) -> float:
@@ -162,6 +168,7 @@ class Preferences:
         self.settings.setValue("compare/right", c.right)
         self.settings.setValue("compare/follow_alignment", c.follow_alignment)
         self.settings.setValue("compare/page_only", c.page_only)
+        self.settings.setValue("compare/align_similarity", c.align_similarity)
 
     # --- estilo das marcações -------------------------------------------------------
     def _float(self, key: str, default: float, low: float, high: float) -> float:

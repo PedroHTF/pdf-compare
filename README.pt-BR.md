@@ -50,6 +50,7 @@ Na primeira execução o Windows SmartScreen pode avisar que o programa não é 
 | Ver todas as páginas em sequência | **Rolagem contínua** (Ctrl+Shift+C) |
 | Ajustar o alinhamento na rolagem contínua | Arraste a alça embaixo de um espaço; botão direito › **Inserir espaço aqui**, **Remover este espaço** ou **Alinhar este trecho com…** (e clique no trecho correspondente em outro PDF) |
 | Impedir que o alinhamento automático mude um espaço | Botão direito › **Travar este espaço** ou **Remover e travar este espaço**; **Navegar › Destravar todos os espaços** desfaz |
+| Ver parágrafos que mudaram de lugar | **Navegar › Parágrafos movidos** (Ctrl+Shift+P), ou o selo roxo na rolagem contínua: os dois textos lado a lado, com as palavras alteradas em destaque |
 | Forçar o alinhamento de trechos escolhidos | **Alinhar seleções** (Ctrl+Shift+A): arraste sobre um trecho em um PDF e depois sobre o correspondente em outro |
 | Deixar cabeçalho/rodapé (e laterais) fora da comparação | Detectados ao abrir os PDFs; arraste as linhas tracejadas na página para ajustar, ou **Configurações › O que comparar** |
 | Deixar páginas fora da comparação (capa, índice) | Botão direito na página › **Ignorar esta página na comparação**, ou **Ferramentas › Páginas ignoradas na comparação…** |
@@ -66,7 +67,7 @@ Na primeira execução o Windows SmartScreen pode avisar que o programa não é 
 | Copiar, colar, excluir | Ctrl+C, Ctrl+V (cola na página à vista), Delete. Botão direito mostra as opções |
 | Desfazer / refazer | Ctrl+Z / Ctrl+Y |
 | Trocar cor, preenchimento, espessura, opacidade, fonte | Barra de marcação: vale para as próximas marcações e para a selecionada |
-| Ver todas as marcações | **Exibir › Lista de marcações** (Ctrl+Shift+M), com filtro por tipo e cor |
+| Ver todas as marcações | **Exibir › Lista de marcações** (Ctrl+Shift+P), com filtro por tipo e cor |
 | Configurações (idiomas, cores, estilo padrão) | **Editar › Configurações…** (Ctrl+,) |
 | Exportar | **Exportar…** (Ctrl+E): comparação lado a lado (posição atual ou todas), página atual de cada PDF, ou cada PDF com as anotações. PDF ou PNG |
 | Pesquisar em PDF escaneado | **Ferramentas › Reconhecer texto em PDFs escaneados (OCR)** — requer o Tesseract (veja abaixo) |
@@ -111,10 +112,17 @@ texto antes e depois, para cada comparação (referência ou cadeia). **PDF** pa
 como referência (etiqueta **Referência** no cabeçalho) ou comparar **em cadeia**: o 2º com o 1º,
 o 3º com o 2º, e assim por diante.
 
-**Alinhamento por conteúdo.** As linhas de texto dos PDFs são comparadas em ordem e cada página
-fica ao lado da página da referência com que mais compartilha linhas. Páginas que existem só em um
-PDF aparecem com o painel vazio nos outros, com uma explicação. Páginas muito alteradas ou sem texto
-são pareadas pela semelhança e pela ordem. Os ajustes manuais (◀ ▶ do painel, página digitada,
+**Alinhamento por conteúdo.** O texto de cada PDF é dividido em parágrafos (um parágrafo cortado
+por uma quebra de página é juntado de novo) e cada parágrafo recebe uma nota de semelhança, palavra
+por palavra, com os parágrafos do outro PDF. A partir de 70% (ajustável em Configurações ›
+O que comparar › Semelhança mínima entre parágrafos) eles são considerados o mesmo parágrafo. Os pares
+que seguem a ordem nos dois PDFs são alinhados; entre eles, parágrafos muito reescritos, divididos em
+dois ou juntados em um também são pareados pela ordem. Os que mudaram de lugar aparecem como
+**parágrafos movidos**: na rolagem contínua, o parágrafo e o lugar onde ele estava ganham um selo
+roxo, e um clique abre a comparação lado a lado (também em Navegar › Parágrafos movidos, Ctrl+Shift+P).
+Cada página fica ao lado da página da referência com que mais compartilha conteúdo. Páginas que
+existem só em um PDF aparecem com o painel vazio nos outros, com uma explicação. Páginas sem texto
+são pareadas pela ordem. Os ajustes manuais (◀ ▶ do painel, página digitada,
 espaços e trechos) ficam salvos para aqueles PDFs (pelo conteúdo) e voltam ao abri-los de novo;
 **Realinhar** desfaz todos.
 

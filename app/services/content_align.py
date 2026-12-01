@@ -1,11 +1,24 @@
-"""Alinhamento por conteúdo: quais páginas (e linhas) de um PDF correspondem às de outro.
+"""Alinhamento por conteúdo: quais parágrafos, linhas e páginas de um PDF correspondem às de outro.
 
-1. As linhas de texto dos dois PDFs são comparadas em ordem (difflib). Cada
-   linha igual vira uma "âncora": (página e altura no PDF a, página e altura no b).
-2. Cada página do PDF a fica com a página do b com que mais compartilha linhas,
-   mantendo a ordem (uma página não pode "voltar" para trás).
-3. Entre duas páginas pareadas, as que sobraram (texto muito alterado ou sem
-   texto) são pareadas pela semelhança das palavras, mantendo a ordem; o que
+1. O texto de cada PDF é dividido em parágrafos (pelo espaço entre as linhas,
+   recuo, fim de frase e marcadores de lista). Um parágrafo cortado por uma
+   quebra de página é juntado de novo.
+2. Cada parágrafo do a recebe uma nota de semelhança (palavra a palavra, na
+   ordem) com os parágrafos do b. Pares com nota a partir do limite
+   (`threshold`, 70% por padrão) são candidatos. Parágrafos curtos (títulos)
+   só valem se forem iguais.
+3. Dos candidatos, fica a maior cadeia que segue a ordem nos dois PDFs (pesada
+   pela nota e pelo tamanho): são os parágrafos "em ordem". Entre dois deles,
+   o que sobrou é pareado em ordem com um limite menor, aceitando também um
+   parágrafo dividido em dois (1:2) ou dois juntados em um (2:1).
+4. Candidatos que ficaram fora da cadeia porque estão fora de ordem são
+   parágrafos movidos (`Move`), se forem inconfundíveis: cada um só se parece
+   com o outro.
+5. Dentro de cada par em ordem, as linhas são comparadas; o início do par e as
+   linhas iguais viram "âncoras" (página e altura no a, página e altura no b)
+   para a rolagem contínua, e votos de páginas para a visão lado a lado.
+6. Cada página do a fica com a página do b com mais votos, mantendo a ordem;
+   as páginas que sobraram são pareadas pela semelhança das palavras; o que
    ainda sobrar é página incluída (só no b) ou removida (só no a).
 
 O usuário pode fixar pares de páginas à mão (`manual`); eles têm prioridade.
@@ -16,10 +29,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.services.text_index import DocumentIndex, fold
 
@@ -35,36 +50,282 @@ class Line:
     key: str
     bottom: float = 0.0
     cut: float = 0.0   # onde um espaço pode entrar acima desta linha sem cortar a anterior
+    left: float = 0.0
+    right: float = 0.0
+    text: str = ""     # texto como está no PDF, com pontuação
 
 
 def document_lines(index: DocumentIndex) -> List[Line]:
     lines: List[Line] = []
     for page_no, tokens in enumerate(index.pages):
-        groups: List[Tuple[List[str], float, float]] = []
+        groups: List[list] = []        # [palavras, textos, topo, base, esquerda, direita]
         current: Optional[int] = None
         for token in tokens:
             top = min((r[1] for r in token.rects), default=0.0)
             bottom = max((r[3] for r in token.rects), default=top)
+            left = min((r[0] for r in token.rects), default=0.0)
+            right = max((r[2] for r in token.rects), default=left)
             if token.line != current or not groups:
-                groups.append(([], top, bottom))
+                groups.append([[], [], top, bottom, left, right])
                 current = token.line
-            words, t, b = groups[-1]
-            words.append(fold(token.text, False, True))
-            groups[-1] = (words, min(t, top), max(b, bottom))
+            group = groups[-1]
+            group[0].append(fold(token.text, False, True))
+            group[1].append(token.raw or token.text)
+            group[2], group[3] = min(group[2], top), max(group[3], bottom)
+            group[4], group[5] = min(group[4], left), max(group[5], right)
         previous_bottom: Optional[float] = None
-        for words, top, bottom in groups:
+        for words, raw, top, bottom, left, right in groups:
             if previous_bottom is not None and previous_bottom <= top:
                 cut = (previous_bottom + top) / 2        # no meio do espaço entre as linhas
             else:
                 cut = max(top - 2.0, 0.0)
-            lines.append(Line(page_no, top, " ".join(words), bottom, cut))
+            lines.append(Line(page_no, top, " ".join(words), bottom, cut, left, right, " ".join(raw)))
             previous_bottom = bottom if previous_bottom is None else max(previous_bottom, bottom)
     return lines
 
 
+# --- parágrafos -----------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Paragraph:
+    first: int                  # índice da primeira linha (em document_lines)
+    last: int                   # índice depois da última linha
+    words: Tuple[str, ...]
+
+
+MAX_PARAGRAPH_LINES = 40        # parágrafos maiores são divididos (texto corrido sem espaçamento)
+_SENTENCE_END = re.compile(r"[.!?:;…][\"'”’)\]]*$")
+_LIST_ITEM = re.compile(r"^(?:[-–—•·▪◦*]|\(?(?:\d{1,3}|[a-zA-Z]|[ivxlcIVXLC]{1,6})[).º°]"
+                        r"|\d{1,3}(?:\.\d{1,3})+\.?)\s")
+
+
+def _quantile(values: Sequence[float], q: float, default: float) -> float:
+    ordered = sorted(values)
+    return ordered[min(int(len(ordered) * q), len(ordered) - 1)] if ordered else default
+
+
+def paragraphs(lines: Sequence[Line]) -> List[Paragraph]:
+    """Divide as linhas em parágrafos.
+
+    Começa um parágrafo novo quando o espaço até a linha anterior é bem maior
+    que o espaço normal entre linhas, quando o texto "sobe" (outra coluna), ou
+    quando a linha anterior termina uma frase e esta tem recuo, é item de lista
+    ou a anterior ficou curta (última linha de um parágrafo justificado). Na
+    troca de página, o parágrafo continua se a linha anterior não terminou uma frase.
+    """
+    if not lines:
+        return []
+    height = _quantile([l.bottom - l.y for l in lines if l.bottom > l.y], 0.5, 10.0)
+    gaps = [max(b.y - a.bottom, 0.0) for a, b in zip(lines, lines[1:]) if a.page == b.page and b.y >= a.y]
+    limit = max(0.5 * height, _quantile(gaps, 0.25, 0.0) + 0.35 * height)
+    left_edge: Dict[int, float] = {}
+    right_edge: Dict[int, float] = {}
+    per_page: Counter = Counter(line.page for line in lines)
+    for line in lines:
+        left_edge[line.page] = min(left_edge.get(line.page, line.left), line.left)
+        right_edge[line.page] = max(right_edge.get(line.page, line.right), line.right)
+
+    def full(line: Line) -> bool:
+        width = right_edge[line.page] - left_edge[line.page]
+        return line.right >= right_edge[line.page] - 0.15 * width
+
+    starts = [0]
+    for k in range(1, len(lines)):
+        prev, cur = lines[k - 1], lines[k]
+        ended = bool(_SENTENCE_END.search(prev.text.rstrip()))
+        if cur.page != prev.page:
+            # continua na página seguinte: frase sem fim e (minúscula, ou página cheia até a última linha)
+            continues = cur.text[:1].islower() or (per_page[prev.page] >= 5 and full(prev)
+                                                    and not _LIST_ITEM.match(cur.text))
+            new = ended or not continues
+        elif cur.y < prev.y - 0.5 * height or cur.y - prev.bottom > limit:
+            new = True
+        else:
+            short = not full(prev)
+            indent = cur.left > prev.left + 0.8 * height
+            new = ended and (short or indent or bool(_LIST_ITEM.match(cur.text)))
+        if new or k - starts[-1] >= MAX_PARAGRAPH_LINES:
+            starts.append(k)
+    out = []
+    for s, e in zip(starts, starts[1:] + [len(lines)]):
+        out.append(Paragraph(s, e, tuple(w for line in lines[s:e] for w in line.key.split())))
+    return out
+
+
+# --- semelhança entre parágrafos ------------------------------------------------------------------
+DEFAULT_THRESHOLD = 0.70        # nota mínima (0..1) para dois parágrafos serem o mesmo
+GAP_FACTOR = 0.5                # entre parágrafos já pareados, em ordem, basta metade da nota
+SHORT_WORDS = 4                 # parágrafos com menos palavras (títulos) só casam se forem iguais
+MIN_MOVED_WORDS = 6             # parágrafos menores não são marcados como movidos
+CANDIDATES = 8                  # melhores candidatos guardados por parágrafo
+MAX_REPEATS = 50                # parágrafo igual repetido mais vezes que isso não vira candidato
+GAP_CELLS = 1_600               # trechos maiores entre parágrafos pareados: comparação por linhas
+
+
+def similarity(a: Sequence[str], b: Sequence[str]) -> float:
+    """Nota de 0 a 1: proporção das palavras que aparecem nos dois textos, na mesma ordem."""
+    if not a or not b:
+        return 0.0
+    if tuple(a) == tuple(b):
+        return 1.0
+    return SequenceMatcher(None, list(a), list(b), autojunk=False).ratio()
+
+
+def _bound(x: Counter, y: Counter, nx: int, ny: int) -> float:
+    """Limite superior rápido da nota (mesmas palavras, sem olhar a ordem)."""
+    return 2 * sum((x & y).values()) / (nx + ny) if nx + ny else 0.0
+
+
+def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: float) -> List[Tuple[int, int, float]]:
+    """Pares (i, j, nota) de parágrafos com nota a partir do limite.
+
+    Só são comparados parágrafos que compartilham palavras pouco frequentes
+    (índice invertido), e só os que passam pelos limites rápidos de tamanho e de
+    palavras em comum têm a nota calculada.
+    """
+    exact: Dict[Tuple[str, ...], List[int]] = defaultdict(list)
+    bags = [Counter(p.words) for p in pb]
+    frequency = Counter(w for bag in bags for w in bag)
+    common = max(20, len(pb) // 20)
+    postings: Dict[str, List[int]] = defaultdict(list)
+    for j, p in enumerate(pb):
+        if not p.words:
+            continue
+        exact[p.words].append(j)
+        if len(p.words) < SHORT_WORDS:
+            continue
+        for w in bags[j]:
+            if frequency[w] <= common:
+                postings[w].append(j)
+    out: List[Tuple[int, int, float]] = []
+    for i, p in enumerate(pa):
+        n = len(p.words)
+        if n == 0:
+            continue
+        same = exact.get(p.words, ())
+        if len(same) <= MAX_REPEATS:      # iguais (texto padrão muito repetido fica para a ordem)
+            out += [(i, j, 1.0) for j in same]
+        if n < SHORT_WORDS:
+            continue
+        bag = Counter(p.words)
+        shared: Counter = Counter()
+        for w in bag:
+            for j in postings.get(w, ()):
+                shared[j] += 1
+        found = []
+        for j, _ in shared.most_common(CANDIDATES * 4):
+            if j in same:
+                continue
+            m = len(pb[j].words)
+            if 2 * min(n, m) / (n + m) < threshold or _bound(bag, bags[j], n, m) < threshold:
+                continue
+            score = similarity(p.words, pb[j].words)
+            if score >= threshold:
+                found.append((score, j))
+        found.sort(reverse=True)
+        out += [(i, j, score) for score, j in found[:CANDIDATES]]
+    return out
+
+
+Span = Tuple[int, int, int, int]   # parágrafos [i0, i1) do a pareados com [j0, j1) do b
+
+
+def _words_of(ps: Sequence[Paragraph], start: int, end: int) -> Tuple[str, ...]:
+    return tuple(w for p in ps[start:end] for w in p.words)
+
+
+def _gap_spans(pa, pb, i0: int, i1: int, j0: int, j1: int, low: float) -> Optional[List[Span]]:
+    """Pareia em ordem os parágrafos que sobraram entre dois pares (1:1, 1:2 ou 2:1).
+
+    Devolve None se o trecho for grande demais (aí a comparação é feita por linhas).
+    """
+    n, m = i1 - i0, j1 - j0
+    if n <= 0 or m <= 0:
+        return []
+    if n * m > GAP_CELLS:
+        return None
+    memo: Dict[Span, float] = {}
+
+    def gain(a0: int, a1: int, b0: int, b1: int) -> float:
+        key = (a0, a1, b0, b1)
+        if key not in memo:
+            wa, wb = _words_of(pa, a0, a1), _words_of(pb, b0, b1)
+            value = 0.0
+            if wa and wb and 2 * min(len(wa), len(wb)) / (len(wa) + len(wb)) >= low \
+                    and _bound(Counter(wa), Counter(wb), len(wa), len(wb)) >= low:
+                score = similarity(wa, wb)
+                if score >= low:
+                    value = score * (len(wa) + len(wb)) / 2
+            memo[key] = value
+        return memo[key]
+
+    moves = ((1, 1), (1, 2), (2, 1))
+    best = [[0.0] * (m + 2) for _ in range(n + 2)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            value = max(best[i + 1][j], best[i][j + 1])
+            for di, dj in moves:
+                if i + di <= n and j + dj <= m:
+                    g = gain(i0 + i, i0 + i + di, j0 + j, j0 + j + dj)
+                    if g > 0:
+                        value = max(value, g + best[i + di][j + dj])
+            best[i][j] = value
+    out: List[Span] = []
+    i = j = 0
+    while i < n and j < m:
+        for di, dj in moves:
+            if i + di <= n and j + dj <= m:
+                g = gain(i0 + i, i0 + i + di, j0 + j, j0 + j + dj)
+                if g > 0 and abs(best[i][j] - (g + best[i + di][j + dj])) < 1e-9:
+                    out.append((i0 + i, i0 + i + di, j0 + j, j0 + j + dj))
+                    i, j = i + di, j + dj
+                    break
+        else:
+            if abs(best[i][j] - best[i + 1][j]) < 1e-9:
+                i += 1
+            else:
+                j += 1
+    return out
+
+
+def _absorb(spans: List[Span], pa, pb, free_a: Set[int], free_b: Set[int]) -> List[Span]:
+    """Junta a um par o parágrafo vizinho que sobrou, se a nota melhorar (parágrafo dividido)."""
+    out = []
+    for i0, i1, j0, j1 in spans:
+        score = similarity(_words_of(pa, i0, i1), _words_of(pb, j0, j1))
+        for side in ("b", "a"):
+            k = j1 if side == "b" else i1
+            if k not in (free_b if side == "b" else free_a):
+                continue
+            wider = (i0, i1, j0, j1 + 1) if side == "b" else (i0, i1 + 1, j0, j1)
+            new = similarity(_words_of(pa, wider[0], wider[1]), _words_of(pb, wider[2], wider[3]))
+            if new > score + 0.02:
+                (free_b if side == "b" else free_a).discard(k)
+                i0, i1, j0, j1 = wider
+                score = new
+        out.append((i0, i1, j0, j1))
+    return out
+
+
+@dataclass(frozen=True)
+class Move:
+    """Parágrafo que mudou de lugar: está em `a` no PDF a e em `b` no PDF b.
+
+    `a_target`: onde ele estaria no a, seguindo a ordem do b (é ali que aparece
+    o espaço do conteúdo que o b tem a mais); `b_target`: o mesmo no b.
+    """
+
+    a: Tuple[int, float, int, float]       # (pág. início, y, pág. fim, y)
+    b: Tuple[int, float, int, float]
+    a_target: Tuple[int, float]
+    b_target: Tuple[int, float]
+    score: float
+    text_a: str = ""
+    text_b: str = ""
+
+
 @dataclass
 class PairMatch:
-    """Resultado da comparação de linhas entre dois PDFs (a parte demorada; fica em memória)."""
+    """Resultado da comparação entre dois PDFs (a parte demorada; fica em memória)."""
 
     pages_a: int
     pages_b: int
@@ -72,6 +333,8 @@ class PairMatch:
     votes: Dict[Tuple[int, int], int] = field(default_factory=dict)
     words_a: List[frozenset] = field(default_factory=list)   # palavras de cada página (pareamento das sobras)
     words_b: List[frozenset] = field(default_factory=list)
+    moves: List[Move] = field(default_factory=list)
+    paired: int = 0                                            # parágrafos do a pareados em ordem
 
 
 def _page_words(lines: Sequence[Line], pages: int) -> List[frozenset]:
@@ -82,20 +345,136 @@ def _page_words(lines: Sequence[Line], pages: int) -> List[frozenset]:
     return [frozenset(w) for w in words]
 
 
-def match_lines(a: DocumentIndex, b: DocumentIndex) -> PairMatch:
+def _link_lines(la: Sequence[Line], lb: Sequence[Line], a0: int, a1: int, b0: int, b1: int, paired: bool,
+                anchors: Set[Anchor], votes: Dict[Tuple[int, int], int]) -> None:
+    """Compara as linhas [a0, a1) do a com [b0, b1) do b: âncoras e votos de páginas.
+
+    `paired`: as linhas são de parágrafos pareados; o início deles também é
+    âncora e as linhas trocadas também votam (a página continua a mesma).
+    """
+    if a0 >= a1 or b0 >= b1:
+        return
+    if paired:
+        anchors.add((la[a0].page, la[a0].cut, lb[b0].page, lb[b0].cut))
+    matcher = SequenceMatcher(None, [l.key for l in la[a0:a1]], [l.key for l in lb[b0:b1]], autojunk=False)
+    for tag, x1, x2, y1, y2 in matcher.get_opcodes():
+        if tag == "equal":
+            for k in range(x2 - x1):
+                x, y = la[a0 + x1 + k], lb[b0 + y1 + k]
+                # âncoras: início de cada trecho igual e primeira linha de cada página dentro dele
+                if k == 0 or x.page != la[a0 + x1 + k - 1].page or y.page != lb[b0 + y1 + k - 1].page:
+                    anchors.add((x.page, x.cut, y.page, y.cut))
+                votes[(x.page, y.page)] = votes.get((x.page, y.page), 0) + 1
+        elif tag == "replace" and paired:
+            for x, y in _pair_changed_lines(la[a0 + x1:a0 + x2], lb[b0 + y1:b0 + y2]):
+                key = (la[a0 + x1 + x].page, lb[b0 + y1 + y].page)
+                votes[key] = votes.get(key, 0) + 1
+
+
+def _pair_changed_lines(xs: Sequence[Line], ys: Sequence[Line], low: float = 0.5) -> List[Tuple[int, int]]:
+    """Linhas alteradas que se correspondem (em ordem, pela semelhança das palavras)."""
+    n, m = len(xs), len(ys)
+    if n * m > 400:
+        return list(zip(range(n), range(m)))
+    score = [[similarity(x.key.split(), y.key.split()) for y in ys] for x in xs]
+    best = [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            take = score[i][j] + best[i + 1][j + 1] if score[i][j] >= low else 0.0
+            best[i][j] = max(take, best[i + 1][j], best[i][j + 1])
+    out, i, j = [], 0, 0
+    while i < n and j < m:
+        if score[i][j] >= low and abs(best[i][j] - (score[i][j] + best[i + 1][j + 1])) < 1e-9:
+            out.append((i, j))
+            i, j = i + 1, j + 1
+        elif abs(best[i][j] - best[i + 1][j]) < 1e-9:
+            i += 1
+        else:
+            j += 1
+    return out
+
+
+def _span_lines(ps: Sequence[Paragraph], start: int, end: int) -> Tuple[int, int]:
+    return (ps[start].first, ps[end - 1].last) if start < end else (0, 0)
+
+
+def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: float = DEFAULT_THRESHOLD) -> PairMatch:
+    """Compara os dois PDFs por parágrafos (ver o início do módulo)."""
     la, lb = document_lines(a), document_lines(b)
-    matcher = SequenceMatcher(None, [l.key for l in la], [l.key for l in lb], autojunk=False)
-    anchors: List[Anchor] = []
+    pa, pb = paragraphs(la), paragraphs(lb)
+    threshold = min(max(float(threshold), 0.3), 1.0)
+    candidates = _candidates(pa, pb, threshold)
+    weights = [(i, j, score * (len(pa[i].words) + len(pb[j].words)) / 2) for i, j, score in candidates]
+    chain = _increasing_subset(weights)
+
+    spans: List[Span] = []
+    by_lines: List[Span] = []      # trechos grandes demais: comparados linha a linha
+    last_i = last_j = 0
+    for i, j in chain + [(len(pa), len(pb))]:
+        gap = _gap_spans(pa, pb, last_i, i, last_j, j, threshold * GAP_FACTOR)
+        if gap is None:
+            by_lines.append((last_i, i, last_j, j))
+        else:
+            spans += gap
+        if i < len(pa):
+            spans.append((i, i + 1, j, j + 1))
+        last_i, last_j = i + 1, j + 1
+    spans.sort()
+    taken_a = {k for s in spans for k in range(s[0], s[1])} | {k for s in by_lines for k in range(s[0], s[1])}
+    taken_b = {k for s in spans for k in range(s[2], s[3])} | {k for s in by_lines for k in range(s[2], s[3])}
+    free_a, free_b = set(range(len(pa))) - taken_a, set(range(len(pb))) - taken_b
+    spans = _absorb(spans, pa, pb, free_a, free_b)
+
+    anchors: Set[Anchor] = set()
     votes: Dict[Tuple[int, int], int] = {}
-    for i, j, size in matcher.get_matching_blocks():
-        for k in range(size):
-            x, y = la[i + k], lb[j + k]
-            # âncoras: início de cada trecho igual e primeira linha de cada página dentro dele
-            if k == 0 or x.page != la[i + k - 1].page or y.page != lb[j + k - 1].page:
-                anchors.append((x.page, x.cut, y.page, y.cut))
-            votes[(x.page, y.page)] = votes.get((x.page, y.page), 0) + 1
-    return PairMatch(a.page_count, b.page_count, anchors, votes,
-                     _page_words(la, a.page_count), _page_words(lb, b.page_count))
+    for i0, i1, j0, j1 in spans:
+        _link_lines(la, lb, *_span_lines(pa, i0, i1), *_span_lines(pb, j0, j1), True, anchors, votes)
+    for i0, i1, j0, j1 in by_lines:
+        _link_lines(la, lb, *_span_lines(pa, i0, i1), *_span_lines(pb, j0, j1), False, anchors, votes)
+
+    moves = _find_moves(candidates, la, lb, pa, pb, spans, free_a, free_b)
+    return PairMatch(a.page_count, b.page_count, sorted(anchors), votes,
+                     _page_words(la, a.page_count), _page_words(lb, b.page_count), moves,
+                     sum(i1 - i0 for i0, i1, _, _ in spans))
+
+
+def _find_moves(candidates, la, lb, pa, pb, spans: Sequence[Span], free_a: Set[int], free_b: Set[int]) -> List[Move]:
+    """Candidatos que sobraram fora de ordem e são inconfundíveis (cada um só se parece com o outro)."""
+    per_a = Counter(i for i, _, _ in candidates)
+    per_b = Counter(j for _, j, _ in candidates)
+    chosen = []
+    for i, j, score in sorted(candidates, key=lambda c: -c[2] * (len(pa[c[0]].words) + len(pb[c[1]].words))):
+        if i not in free_a or j not in free_b or per_a[i] != 1 or per_b[j] != 1:
+            continue
+        if min(len(pa[i].words), len(pb[j].words)) < MIN_MOVED_WORDS:
+            continue
+        free_a.discard(i)
+        free_b.discard(j)
+        chosen.append((i, j, score))
+
+    def where(lines: Sequence[Line], ps: Sequence[Paragraph], k: int) -> Tuple[int, float, int, float]:
+        first, last = lines[ps[k].first], lines[ps[k].last - 1]
+        return (first.page, first.cut, last.page, last.bottom)
+
+    def target(lines: Sequence[Line], ps: Sequence[Paragraph], k: Optional[int]) -> Tuple[int, float]:
+        if k is None:
+            end = lines[-1]
+            return (end.page, end.bottom + 2.0)
+        line = lines[ps[k].first]
+        return (line.page, line.cut)
+
+    def text(lines: Sequence[Line], p: Paragraph) -> str:
+        return " ".join(l.text for l in lines[p.first:p.last])
+
+    out = []
+    for i, j, score in sorted(chosen):
+        after_i = next((s for s in spans if s[0] > i), None)     # próximo par em ordem depois de i (no a)
+        after_j = next((s for s in sorted(spans, key=lambda s: s[2]) if s[2] > j), None)
+        out.append(Move(where(la, pa, i), where(lb, pb, j),
+                        target(la, pa, after_j[0] if after_j else None),
+                        target(lb, pb, after_i[2] if after_i else None),
+                        round(score, 4), text(la, pa[i]), text(lb, pb[j])))
+    return out
 
 
 def _similarity(x: frozenset, y: frozenset) -> float:
