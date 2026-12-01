@@ -107,6 +107,7 @@ class PdfPane(QFrame):
     gap_resized = Signal(int, int, float, float)   # (painel, página, y do espaço, ajuste manual em pontos)
     point_picked = Signal(int, int, float)   # "Alinhar este trecho com…": (painel, página, y)
     region_picked = Signal(int, int, float, int, float)   # "Alinhar seleções": (painel, pág. início, y, pág. fim, y)
+    moved_clicked = Signal(int, int)         # selo "comparar" de um parágrafo movido: (painel, número)
     relayout_requested = Signal(int)         # rolagem contínua: o painel mudou de tamanho
     page_flip = Signal(int, int)             # uma página por vez: rolou além da borda (painel, +1 / -1)
     band_dragging = Signal(str, float)       # arrastando a linha de uma faixa ignorada: (faixa, %)
@@ -140,6 +141,7 @@ class PdfPane(QFrame):
         self.pick_mode = False                 # esperando o clique de "Alinhar este trecho com…"
         self.last_context_gap = None           # espaço sob o último clique com o botão direito
         self.last_context_block = None         # trecho alinhado sob o último clique com o botão direito
+        self.last_context_moved = None         # parágrafo movido sob o último clique com o botão direito
         self.region_mode = False               # "Alinhar seleções": arrastar marca um trecho
         self.region_marks: list = []           # trechos destacados: (pág. início, y, pág. fim, y, tipo, referência)
         self.region_drag: Optional[Tuple[float, float]] = None   # trecho sendo arrastado (pixels da faixa)
@@ -669,6 +671,10 @@ class PdfPane(QFrame):
                 if point is not None:
                     self.point_picked.emit(self.index, page, point[1])
                 return True
+            moved = self.canvas.moved_badge_at(pos.x(), pos.y()) if self.tool == TOOL_NONE else None
+            if moved is not None:
+                self.moved_clicked.emit(self.index, moved)
+                return True
             handle = self.canvas.gap_handle_at(pos.y()) if self.tool == TOOL_NONE else None
             if handle is not None and handle.gap.locked:
                 return True        # travado: não se arrasta
@@ -680,12 +686,16 @@ class PdfPane(QFrame):
             gap = self.canvas.gap_at(pos.y())
             self.last_context_gap = gap.gap if gap is not None else None
             self.last_context_block = self.canvas.block_at(pos.y())
+            self.last_context_moved = self.canvas.moved_at(pos.x(), pos.y())
         busy = self._gesture is not None or self._polygon or self._drag_start is not None
         if not busy and etype in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove):
             page = self._page_under(pos)
             if page is not None:
                 self._shown_page = page
             if etype == QEvent.Type.MouseMove and self.tool == TOOL_NONE and not self.region_mode:
+                if self.canvas.moved_badge_at(pos.x(), pos.y()) is not None:
+                    self.canvas.setCursor(Qt.CursorShape.PointingHandCursor)
+                    return True
                 handle = self.canvas.gap_handle_at(pos.y())
                 if handle is not None:
                     self.canvas.setCursor(Qt.CursorShape.ForbiddenCursor if handle.gap.locked

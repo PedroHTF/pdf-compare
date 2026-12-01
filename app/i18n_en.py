@@ -980,4 +980,42 @@ EN = {
         'Bands ignored on every page',
     'Não ignorar':
         'Do not ignore',
+    '<b>{name}</b> — pág. {page}':
+        '<b>{name}</b> — p. {page}',
+    'Alinhar por conteúdo: dois parágrafos são considerados o mesmo (em ordem ou movido) a partir desta semelhança, palavra por palavra. Mais baixo: acha parágrafos mais alterados, com mais risco de engano.':
+        'Align by content: two paragraphs are considered the same (in order or moved) from this similarity on, word by word. Lower: finds paragraphs that changed more, with more risk of mistakes.',
+    'Comparar o parágrafo movido':
+        'Compare the moved paragraph',
+    'Em {name}, o parágrafo da pág. {page} fica aqui':
+        'In {name}, the paragraph from p. {page} is here',
+    'Em {name}, o parágrafo da pág. {page} ficava aqui':
+        'In {name}, the paragraph now on p. {page} was here',
+    'Mostrar no documento':
+        'Show in the document',
+    'Movido · em {name} estava na pág. {page}':
+        'Moved · in {name} it was on p. {page}',
+    'Movido · em {name} está na pág. {page}':
+        'Moved · in {name} it is on p. {page}',
+    'Nenhum parágrafo movido (ligue Alinhar por conteúdo).':
+        'No moved paragraphs (turn on Align by content).',
+    'Parágrafos &movidos…':
+        '&Moved paragraphs…',
+    'Parágrafos movidos':
+        'Moved paragraphs',
+    'Parágrafos que mudaram de lugar entre os PDFs, comparados lado a lado':
+        'Paragraphs that changed place between the PDFs, compared side by side',
+    'Parágrafos que mudaram de lugar entre os PDFs. Na rolagem contínua, cada parágrafo movido e o lugar onde ele estava ganham um selo roxo; clique no selo para voltar aqui.':
+        'Paragraphs that changed place between the PDFs. In continuous scrolling, each moved paragraph and the place where it was get a purple badge; click the badge to come back here.',
+    'Semelhança mínima entre parágrafos':
+        'Minimum similarity between paragraphs',
+    'Semelhança: {pct}% (palavras alteradas em destaque).':
+        'Similarity: {pct}% (changed words highlighted).',
+    'Texto igual nos dois PDFs; só mudou de lugar.':
+        'Same text in both PDFs; only its place changed.',
+    'comparar':
+        'compare',
+    'pág. {a} → pág. {b} ({name})':
+        'p. {a} → p. {b} ({name})',
+    '{n} parágrafo(s) mudou(aram) de lugar (Navegar › Parágrafos movidos).':
+        '{n} paragraph(s) changed place (Navigate › Moved paragraphs).',
 }

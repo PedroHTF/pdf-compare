@@ -3,6 +3,55 @@
 Cada versão tem um `### Resumo` (português) e um `### Summary` (inglês) curtos: eles viram o texto
 "O que mudou" / "What's new" da Release no GitHub (`tools/release_notes.py`). Os detalhes vêm depois.
 
+## [Não lançado]
+
+### Resumo
+
+- **Alinhamento por parágrafos:** o alinhamento por conteúdo agora compara parágrafos inteiros, com uma nota de semelhança palavra por palavra (70% por padrão, ajustável). Parágrafos reescritos, divididos ou juntados continuam alinhados.
+- **Parágrafos movidos:** quando um parágrafo muda de lugar, ele e o lugar onde estava ganham um selo roxo na rolagem contínua; um clique abre a comparação lado a lado, com as palavras alteradas em destaque.
+
+### Summary
+
+- **Paragraph alignment:** align by content now compares whole paragraphs with a word-by-word similarity score (70% by default, adjustable). Rewritten, split or merged paragraphs stay aligned.
+- **Moved paragraphs:** when a paragraph changes place, it and the place where it was get a purple badge in continuous scrolling; a click opens a side-by-side comparison with the changed words highlighted.
+
+### Português
+
+**Alinhamento por conteúdo**
+- O texto é dividido em parágrafos (espaço entre linhas, recuo, fim de frase, itens de lista; um
+  parágrafo cortado pela quebra de página é juntado). Antes, as linhas eram comparadas uma a uma, em
+  ordem, e um trecho que mudava de lugar se perdia (virava "removido" num ponto e "incluído" em outro).
+- Cada parágrafo recebe uma nota de semelhança com os do outro PDF, palavra por palavra e na ordem.
+  A partir do limite (Configurações › O que comparar › Semelhança mínima entre parágrafos, 70% por
+  padrão) eles são o mesmo parágrafo. Títulos curtos só valem se forem iguais.
+- Fica a maior sequência de pares que segue a ordem nos dois PDFs. Entre esses pares, o que sobrou é
+  pareado pela ordem com um limite menor, aceitando um parágrafo dividido em dois ou dois juntados em um.
+- Parágrafos movidos: pares fora de ordem e inconfundíveis (texto padrão repetido não conta). Na
+  rolagem contínua, o parágrafo ganha uma barra roxa e o selo "comparar"; o lugar onde ele estaria no
+  outro PDF (normalmente um espaço de alinhamento) ganha o mesmo selo. Clique no selo, use o botão
+  direito › Comparar o parágrafo movido ou Navegar › Parágrafos movidos (Ctrl+Shift+P): a lista mostra
+  os dois textos lado a lado, com as palavras alteradas em destaque, e leva até cada um.
+- As páginas lado a lado passam a ser escolhidas pelos parágrafos pareados (também os alterados).
+
+### English
+
+**Align by content**
+- The text is split into paragraphs (line spacing, indentation, sentence end, list items; a paragraph
+  cut by a page break is joined). Before, lines were compared one by one, in order, and a passage that
+  changed place was lost (shown as "removed" in one place and "added" in another).
+- Each paragraph gets a similarity score against the other PDF's paragraphs, word by word and in
+  order. From the threshold on (Settings › What to compare › Minimum similarity between paragraphs, 70% by
+  default) they are the same paragraph. Short titles only count when equal.
+- The longest sequence of pairs that follows the order in both PDFs is kept. Between those pairs, what
+  is left is paired by order with a lower threshold, accepting a paragraph split in two or two merged
+  into one.
+- Moved paragraphs: out-of-order pairs that cannot be mistaken (repeated boilerplate does not count).
+  In continuous scrolling the paragraph gets a purple bar and a "compare" badge; the place where it
+  would be in the other PDF (usually an alignment space) gets the same badge. Click the badge, use
+  right-click › Compare the moved paragraph or Navigate › Moved paragraphs (Ctrl+Shift+P): the list
+  shows both texts side by side, with the changed words highlighted, and takes you to each one.
+- Side-by-side pages are now chosen from the paired paragraphs (changed ones included).
+
 ## [0.4.0] — 2026-11
 
 ### Resumo
@@ -127,7 +176,7 @@ Cada versão tem um `### Resumo` (português) e um `### Summary` (inglês) curto
 - Selecionar, mover e redimensionar; duplo clique edita o texto; copiar, colar e excluir;
   desfazer e refazer (Ctrl+Z / Ctrl+Y).
 - Estilo (cor, preenchimento, espessura, opacidade, fonte) para as novas marcações e para a selecionada.
-- Lista de marcações (Ctrl+Shift+M) com filtros por tipo e cor.
+- Lista de marcações (Ctrl+Shift+P) com filtros por tipo e cor.
 - Na exportação, todas viram anotações PDF editáveis em outros leitores. O PDF original continua intacto.
 
 **Comparação**
@@ -158,7 +207,7 @@ Cada versão tem um `### Resumo` (português) e um `### Summary` (inglês) curto
   Confidential or your own text).
 - Select, move and resize; double-click edits the text; copy, paste and delete; undo and redo.
 - Style (color, fill, width, opacity, font) for new marks and the selected one.
-- Marks list (Ctrl+Shift+M) filtered by type and color.
+- Marks list (Ctrl+Shift+P) filtered by type and color.
 - On export they become PDF annotations editable in other readers. The original PDF is never changed.
 
 **Comparison**

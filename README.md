@@ -53,6 +53,7 @@ language (Portuguese if Windows is in Portuguese, English otherwise). To switch,
 | See all pages in sequence | **Continuous scrolling** (Ctrl+Shift+C) |
 | Adjust the alignment in continuous scrolling | Drag the handle below a space; right-click › **Insert space here**, **Remove this space** or **Align this passage with…** (then click the matching passage in another PDF) |
 | Stop automatic alignment from changing a space | Right-click › **Lock this space** or **Remove and lock this space**; **Navigate › Unlock all spaces** undoes it |
+| See paragraphs that changed place | **Navigate › Moved paragraphs** (Ctrl+Shift+P), or the purple badge in continuous scrolling: both texts side by side, with the changed words highlighted |
 | Force chosen passages to line up | **Align selections** (Ctrl+Shift+A): drag over a passage in one PDF, then over the matching one in another |
 | Leave headers/footers (and sides) out of the comparison | Detected when opening PDFs; drag the dashed lines on the page to adjust, or **Settings › What to compare** |
 | Leave pages out of the comparison (cover, contents) | Right-click the page › **Ignore this page in the comparison**, or **Tools › Ignored pages…** |
@@ -69,7 +70,7 @@ language (Portuguese if Windows is in Portuguese, English otherwise). To switch,
 | Copy, paste, delete | Ctrl+C, Ctrl+V (pastes on the page shown), Delete. Right-click shows the options |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Change color, fill, width, opacity, font | Markup toolbar: applies to the next marks and to the selected one |
-| See all marks | **View › Marks list** (Ctrl+Shift+M), filtered by type and color |
+| See all marks | **View › Marks list** (Ctrl+Shift+P), filtered by type and color |
 | Settings (languages, colors, default style) | **Edit › Settings…** (Ctrl+,) |
 | Export | **Export…** (Ctrl+E): side-by-side comparison (current position or all), current page of each PDF, or each PDF with its marks. PDF or PNG |
 | Search scanned PDFs | **Tools › Recognize text in scanned PDFs (OCR)**, requires Tesseract (see below) |
@@ -106,10 +107,16 @@ a browser and **CSV** for Excel.
 PDF as the reference (a **Reference** badge in its header) or compare **in a chain**: the 2nd with
 the 1st, the 3rd with the 2nd, and so on.
 
-**Align by content.** The PDFs' text lines are compared in order and each page sits next to the
-reference page it shares the most lines with. Pages that exist in only one PDF appear with an empty
-pane, with an explanation, in the others. Heavily changed or text-less pages are paired by similarity
-and order. Manual adjustments (pane ◀ ▶, typed page, spaces and passages) are saved for those PDFs
+**Align by content.** Each PDF's text is split into paragraphs (a paragraph cut by a page break is
+joined again) and each paragraph gets a word-by-word similarity score against the other PDF's
+paragraphs. From 70% on (adjustable in Settings › What to compare › Minimum similarity
+between paragraphs) they count as the same paragraph. Pairs that follow the order in both PDFs are aligned;
+between them, heavily rewritten paragraphs, paragraphs split in two or merged into one are also paired
+by order. Paragraphs that changed place show up as **moved paragraphs**: in continuous scrolling the
+paragraph and the place where it was get a purple badge, and a click opens a side-by-side comparison
+(also in Navigate › Moved paragraphs, Ctrl+Shift+P). Each page sits next to the reference page it
+shares the most content with. Pages that exist in only one PDF appear with an empty pane, with an
+explanation, in the others. Text-less pages are paired by order. Manual adjustments (pane ◀ ▶, typed page, spaces and passages) are saved for those PDFs
 (by content) and come back when they are opened again; **Realign** undoes them all.
 
 **Continuous scrolling.** Shows pages one below the other (**View › Continuous scrolling**). With

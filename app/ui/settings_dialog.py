@@ -32,6 +32,7 @@ from app.services.preferences import (
     DEFAULT_DIFF_COLORS,
     DEFAULT_STYLE,
     LOOKAHEAD_ALL,
+    MIN_ALIGN_SIMILARITY,
     NEXT_AUTO,
     NEXT_ON_CLICK,
     REALIGN_AUTO,
@@ -169,6 +170,14 @@ class SettingsDialog(QDialog):
         self.follow_check.setToolTip(tr("Com o alinhamento por conteúdo ligado, cada trecho é comparado com o "
                                         "trecho que você alinhou a ele"))
         form.addRow("", self.follow_check)
+        self.similarity_spin = QSpinBox()
+        self.similarity_spin.setRange(MIN_ALIGN_SIMILARITY, 100)
+        self.similarity_spin.setSuffix(" %")
+        self.similarity_spin.setValue(c.align_similarity)
+        self.similarity_spin.setToolTip(tr("Alinhar por conteúdo: dois parágrafos são considerados o mesmo "
+                                           "(em ordem ou movido) a partir desta semelhança, palavra por palavra. "
+                                           "Mais baixo: acha parágrafos mais alterados, com mais risco de engano."))
+        form.addRow(tr("Semelhança mínima entre parágrafos"), self.similarity_spin)
         note = QLabel(tr("Páginas inteiras (ex.: índice) podem ser ignoradas pelo botão direito na página ou em "
                          "Ferramentas › Páginas ignoradas na comparação."))
         note.setObjectName("muted")
@@ -349,5 +358,6 @@ class SettingsDialog(QDialog):
                 auto_bands=self.auto_bands_check.isChecked(), sides=self.sides_check.isChecked(),
                 left=self.left_spin.value(), right=self.right_spin.value(),
                 follow_alignment=self.follow_check.isChecked(), page_only=self._page_only,
+                align_similarity=self.similarity_spin.value(),
             ),
         )
