@@ -3,7 +3,7 @@
 Cada versão tem um `### Resumo` (português) e um `### Summary` (inglês) curtos: eles viram o texto
 "O que mudou" / "What's new" da Release no GitHub (`tools/release_notes.py`). Os detalhes vêm depois.
 
-## [Não lançado]
+## [0.5.0] - 2026-12-02
 
 ### Resumo
 
