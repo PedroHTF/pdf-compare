@@ -1,7 +1,7 @@
 """Pastas, arquivos recentes e sessões salvas (sem dependência de interface).
 
 Sessão (.pdfcompare) = arquivo JSON com os PDFs, o deslocamento de cada um,
-a posição atual e o zoom. Os caminhos são gravados absolutos e também relativos
+a posição atual, o zoom e o perfil de comparação (opções do alinhamento e do texto). Os caminhos são gravados absolutos e também relativos
 à pasta da sessão, para continuar funcionando se a pasta inteira for movida.
 Senhas nunca são gravadas.
 """
@@ -68,6 +68,7 @@ class SessionData:
     files: List[SessionFile] = field(default_factory=list)
     current: int = 0
     zoom: Optional[Zoom] = None
+    comparison: Optional[dict] = None   # perfil de comparação em uso (ver compare_profiles)
 
 
 def _relative(target: Path, base: Path) -> Optional[str]:
@@ -87,6 +88,7 @@ def save_session(path: Path | str, data: SessionData) -> Path:
         "version": SESSION_VERSION,
         "current": data.current,
         "zoom": data.zoom,
+        **({"comparison": data.comparison} if data.comparison else {}),
         "files": [
             {"path": str(Path(f.path).resolve()), "relative": _relative(Path(f.path).resolve(), base),
              "offset": f.offset}
@@ -141,4 +143,6 @@ def load_session(path: Path | str) -> Tuple[SessionData, List[str]]:
         current = int(raw.get("current", 0))
     except (TypeError, ValueError):
         current = 0
-    return SessionData(files=files, current=current, zoom=zoom), missing
+    comparison = raw.get("comparison")
+    return SessionData(files=files, current=current, zoom=zoom,
+                       comparison=comparison if isinstance(comparison, dict) else None), missing

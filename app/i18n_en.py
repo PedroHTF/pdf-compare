@@ -1018,4 +1018,111 @@ EN = {
         'p. {a} → p. {b} ({name})',
     '{n} parágrafo(s) mudou(aram) de lugar (Navegar › Parágrafos movidos).':
         '{n} paragraph(s) changed place (Navigate › Moved paragraphs).',
+    # --- v0.6.0: alinhamento e comparação ---------------------------------------------
+    ' % da semelhança mínima':
+        ' % of the minimum similarity',
+    ' linhas':
+        ' lines',
+    ' palavras':
+        ' words',
+    ' vezes':
+        ' times',
+    'A palavra hifenizada no fim da linha sempre é juntada.':
+        'A word hyphenated at the end of a line is always joined.',
+    'Aceitar parágrafo dividido em dois ou dois juntados em um':
+        'Accept a paragraph split in two or two merged into one',
+    'Acentos':
+        'Accents',
+    'Acima disso, as páginas que sobraram são pareadas só pela ordem':
+        'Above this, the leftover pages are paired by order only',
+    'Alinhamento e comparação':
+        'Alignment and comparison',
+    'Alinhamento por conteúdo':
+        'Align by content',
+    'Alinhar por conteúdo (Ctrl+Shift+L)':
+        'Align by content (Ctrl+Shift+L)',
+    'Avançado':
+        'Advanced',
+    'Candidatos guardados por parágrafo':
+        'Candidates kept per paragraph',
+    'Como separar parágrafos':
+        'How to split paragraphs',
+    'Comparação de texto: o que não conta como diferença':
+        'Text comparison: what does not count as a difference',
+    'Contratos':
+        'Contracts',
+    'Detectar parágrafos movidos':
+        'Detect moved paragraphs',
+    'Entre dois parágrafos já pareados, os que sobraram são pareados pela ordem com um limite menor. 100% = o mesmo limite.':
+        'Between two paired paragraphs, the leftover ones are paired by order with a lower threshold. 100% = the same threshold.',
+    'Entre parágrafos já pareados':
+        'Between paired paragraphs',
+    'Espaço entre linhas maior que o normal':
+        'Larger than normal space between lines',
+    'Esse nome é de um perfil pronto. Escolha outro.':
+        'That name belongs to a built-in profile. Choose another one.',
+    'Excluir':
+        'Delete',
+    'Formato dos números (1.000,00 = 1000 = 1,000.00)':
+        'Number format (1.000,00 = 1000 = 1,000.00)',
+    'Ignorar texto repetido mais de':
+        'Ignore text repeated more than',
+    'Itens de lista (a), 1., •)':
+        'List items (a), 1., •)',
+    'Juntar o parágrafo cortado pela quebra de página':
+        'Join a paragraph cut by a page break',
+    'Limite das páginas que sobraram':
+        'Leftover pages limit',
+    'Limite do trecho entre pares':
+        'Limit of the passage between pairs',
+    'Linha anterior curta (fim de parágrafo justificado)':
+        'Short previous line (end of a justified paragraph)',
+    'Maiúsculas e minúsculas':
+        'Upper and lower case',
+    'Mostrar opções avançadas (desempenho)':
+        'Show advanced options (performance)',
+    'Nome do perfil:':
+        'Profile name:',
+    'PDFs escaneados (OCR)':
+        'Scanned PDFs (OCR)',
+    'Padrão':
+        'Default',
+    'Parágrafos com menos palavras (títulos) só são pareados se forem iguais':
+        'Paragraphs with fewer words (titles) are only paired when equal',
+    'Parágrafos maiores são divididos (texto corrido sem espaçamento)':
+        'Longer paragraphs are split (running text without spacing)',
+    'Perfil':
+        'Profile',
+    'Personalizado':
+        'Custom',
+    'Pontuação nas pontas das palavras':
+        'Punctuation at the ends of words',
+    'Recuo na primeira linha':
+        'First-line indent',
+    'Recuo, linha curta e item só separam depois de um fim de frase':
+        'Indent, short line and list item only split after a sentence end',
+    'Restaurar padrão':
+        'Restore default',
+    'Salvar como…':
+        'Save as…',
+    'Salvar perfil':
+        'Save profile',
+    'Tabelas e relatórios financeiros':
+        'Tables and financial reports',
+    'Tamanho máximo de um parágrafo':
+        'Maximum paragraph length',
+    'Tamanho mínimo de um parágrafo movido':
+        'Minimum length of a moved paragraph',
+    'Texto padrão repetido mais vezes que isso (ex.: "Em branco") não é usado para alinhar':
+        'Boilerplate repeated more times than this (e.g. "Intentionally blank") is not used for alignment',
+    'Trechos maiores entre parágrafos pareados são comparados linha a linha':
+        'Larger passages between paired paragraphs are compared line by line',
+    'Títulos: exigir texto igual abaixo de':
+        'Titles: require equal text below',
+    'Um perfil guarda todas as opções desta aba. A sessão salva (.pdfcompare) guarda o perfil em uso.':
+        'A profile keeps every option on this tab. A saved session (.pdfcompare) keeps the profile in use.',
+    'Usar o perfil':
+        'Use the profile',
+    'Valores maiores acham mais correspondências em documentos longos, mas demoram mais.':
+        'Higher values find more matches in long documents, but take longer.',
 }

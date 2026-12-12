@@ -6,18 +6,26 @@ um dicionário simples nos testes). As cores são guardadas como "#rrggbb".
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import json
+from dataclasses import asdict, dataclass, replace
 from typing import Dict, Optional, Tuple
 
 from app.services.annotations import HIGHLIGHT_COLOR, SHAPE_COLOR, Color
 from app.services.compare_scope import MAX_ZONE, CompareScope
-from app.services.content_align import AlignOptions
+from app.services.compare_profiles import (
+    DEFAULT_PROFILE,
+    DEFAULT_SIMILARITY,
+    MIN_SIMILARITY,
+    ComparisonProfile,
+)
+from app.services.content_align import DEFAULT_OPTIONS, AlignOptions
+from app.services.text_diff import DEFAULT_TEXT, TextOptions
 from app.services.diff_batches import DEFAULT_BATCH_SIZE, DEFAULT_RETENTION_DAYS
 from app.services.text_diff import ADDED, CHANGED, REMOVED
 from app.services.visual_diff import DEFAULT_SENSITIVITY, VISUAL
 
-DEFAULT_ALIGN_SIMILARITY = 70   # % (ver content_align.DEFAULT_THRESHOLD)
-MIN_ALIGN_SIMILARITY = 40
+DEFAULT_ALIGN_SIMILARITY = DEFAULT_SIMILARITY   # % (ver content_align.DEFAULT_THRESHOLD)
+MIN_ALIGN_SIMILARITY = MIN_SIMILARITY
 
 DEFAULT_DIFF_COLORS: Dict[str, Color] = {
     ADDED: (52 / 255, 168 / 255, 83 / 255),     # verde
@@ -82,6 +90,9 @@ class CompareSettings:
     follow_alignment: bool = True           # a comparação segue os trechos/páginas alinhados à mão
     page_only: bool = False                 # comparar só a página atual (em vez do documento inteiro)
     align_similarity: int = DEFAULT_ALIGN_SIMILARITY   # % mínimo de semelhança entre parágrafos (alinhamento)
+    align: AlignOptions = DEFAULT_OPTIONS   # demais opções do alinhamento (a semelhança vem de align_similarity)
+    text: TextOptions = DEFAULT_TEXT        # o que conta como diferença no texto
+    profile: str = DEFAULT_PROFILE          # perfil de comparação em uso ("" = opções mexidas à mão)
 
     @property
     def scope(self) -> CompareScope:
@@ -91,8 +102,16 @@ class CompareSettings:
 
     @property
     def align_options(self) -> AlignOptions:
-        """Opções do alinhamento por conteúdo (as que ainda não estão na tela ficam no padrão)."""
-        return AlignOptions(threshold=self.align_similarity / 100).normalized()
+        """Opções do alinhamento por conteúdo (com a semelhança mínima escolhida)."""
+        return replace(self.align, threshold=self.align_similarity / 100).normalized()
+
+    @property
+    def comparison_profile(self) -> ComparisonProfile:
+        return ComparisonProfile(self.profile, self.align_similarity, self.align, self.text)
+
+    def with_profile(self, profile: ComparisonProfile) -> "CompareSettings":
+        return replace(self, profile=profile.name, align_similarity=profile.similarity,
+                       align=profile.align, text=profile.text)
 
 
 DEFAULT_COMPARE = CompareSettings()
@@ -143,7 +162,17 @@ class Preferences:
             page_only=self._bool("compare/page_only", d.page_only),
             align_similarity=self._int("compare/align_similarity", d.align_similarity,
                                        MIN_ALIGN_SIMILARITY, 100),
+            align=self._profile_part("compare/align").align,
+            text=self._profile_part("compare/text").text,
+            profile=str(self.settings.value("compare/profile", d.profile) or ""),
         )
+
+    def _profile_part(self, key: str) -> ComparisonProfile:
+        try:
+            data = json.loads(str(self.settings.value(key, "{}") or "{}"))
+        except ValueError:
+            data = {}
+        return ComparisonProfile.from_dict({key.split("/")[-1]: data})
 
     def _float(self, key: str, default: float, low: float, high: float) -> float:
         try:
@@ -175,6 +204,9 @@ class Preferences:
         self.settings.setValue("compare/follow_alignment", c.follow_alignment)
         self.settings.setValue("compare/page_only", c.page_only)
         self.settings.setValue("compare/align_similarity", c.align_similarity)
+        self.settings.setValue("compare/align", json.dumps(c.comparison_profile.to_dict()["align"]))
+        self.settings.setValue("compare/text", json.dumps(asdict(c.text)))
+        self.settings.setValue("compare/profile", c.profile)
 
     # --- estilo das marcações -------------------------------------------------------
     def _float(self, key: str, default: float, low: float, high: float) -> float:

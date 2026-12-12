@@ -1,4 +1,4 @@
-"""Janela de Configurações: geral (idiomas), cores da comparação e estilo das marcações."""
+"""Janela de Configurações: geral, comparação, o que comparar, alinhamento e marcações."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from app.i18n import LANGUAGES, tr
 from app.services.annotations import Color
+from app.services.compare_profiles import ProfileStore
 from app.services.compare_scope import MAX_ZONE
 
 MAX_WHEEL_NOTCHES = 10
@@ -32,7 +33,6 @@ from app.services.preferences import (
     DEFAULT_DIFF_COLORS,
     DEFAULT_STYLE,
     LOOKAHEAD_ALL,
-    MIN_ALIGN_SIMILARITY,
     NEXT_AUTO,
     NEXT_ON_CLICK,
     REALIGN_AUTO,
@@ -42,6 +42,7 @@ from app.services.preferences import (
 )
 from app.services.text_diff import ADDED, CHANGED, REMOVED
 from app.services.visual_diff import VISUAL
+from app.ui.align_settings import AlignSettingsTab
 from app.ui.mark_widgets import ColorButton
 
 
@@ -54,6 +55,7 @@ class SettingsValues:
     compare: CompareSettings = field(default_factory=lambda: DEFAULT_COMPARE)
     check_updates: bool = True
     wheel_notches: int = 1          # uma página por vez: dentes da roda além da borda para passar de página
+    content_align: Optional[bool] = None   # Alinhar por conteúdo ligado (None: não mostrar nem mudar)
 
 
 LOOKAHEAD_CHOICES = (1, 2, 3, 5, 10, LOOKAHEAD_ALL)
@@ -62,7 +64,8 @@ LOOKAHEAD_CHOICES = (1, 2, 3, 5, 10, LOOKAHEAD_ALL)
 class SettingsDialog(QDialog):
     def __init__(self, values: SettingsValues, ocr_hint: str = "", parent: Optional[QWidget] = None,
                  cache_info: Optional[Callable[[], str]] = None,
-                 clear_cache: Optional[Callable[[], None]] = None) -> None:
+                 clear_cache: Optional[Callable[[], None]] = None,
+                 profiles: Optional[ProfileStore] = None) -> None:
         super().__init__(parent)
         self._cache_info = cache_info
         self._clear_cache = clear_cache
@@ -72,6 +75,8 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._general_tab(values, ocr_hint), tr("Geral"))
         tabs.addTab(self._compare_tab(values), tr("Comparação"))
         tabs.addTab(self._scope_tab(values), tr("O que comparar"))
+        self.align_tab = AlignSettingsTab(values.compare.comparison_profile, values.content_align, profiles)
+        tabs.addTab(self.align_tab, tr("Alinhamento e comparação"))
         tabs.addTab(self._marks_tab(values.mark_style), tr("Marcações"))
         self.tabs = tabs
 
@@ -170,14 +175,6 @@ class SettingsDialog(QDialog):
         self.follow_check.setToolTip(tr("Com o alinhamento por conteúdo ligado, cada trecho é comparado com o "
                                         "trecho que você alinhou a ele"))
         form.addRow("", self.follow_check)
-        self.similarity_spin = QSpinBox()
-        self.similarity_spin.setRange(MIN_ALIGN_SIMILARITY, 100)
-        self.similarity_spin.setSuffix(" %")
-        self.similarity_spin.setValue(c.align_similarity)
-        self.similarity_spin.setToolTip(tr("Alinhar por conteúdo: dois parágrafos são considerados o mesmo "
-                                           "(em ordem ou movido) a partir desta semelhança, palavra por palavra. "
-                                           "Mais baixo: acha parágrafos mais alterados, com mais risco de engano."))
-        form.addRow(tr("Semelhança mínima entre parágrafos"), self.similarity_spin)
         note = QLabel(tr("Páginas inteiras (ex.: índice) podem ser ignoradas pelo botão direito na página ou em "
                          "Ferramentas › Páginas ignoradas na comparação."))
         note.setObjectName("muted")
@@ -358,6 +355,10 @@ class SettingsDialog(QDialog):
                 auto_bands=self.auto_bands_check.isChecked(), sides=self.sides_check.isChecked(),
                 left=self.left_spin.value(), right=self.right_spin.value(),
                 follow_alignment=self.follow_check.isChecked(), page_only=self._page_only,
-                align_similarity=self.similarity_spin.value(),
-            ),
+            ).with_profile(self.align_tab.profile()),
+            content_align=self.align_tab.content_align(),
         )
+
+    @property
+    def similarity_spin(self) -> QSpinBox:
+        return self.align_tab.similarity_spin
