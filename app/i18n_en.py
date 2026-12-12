@@ -1147,4 +1147,32 @@ EN = {
         'Whole paragraph',
     'Semelhança mínima':
         'Minimum similarity',
+    'Comparar como texto corrido':
+        'Compare as running text',
+    'Comparar célula a célula':
+        'Compare cell by cell',
+    'Célula a célula e Ignorar tiram o texto das tabelas do alinhamento por parágrafos. As tabelas são procuradas ao ler os PDFs.':
+        'Cell by cell and Ignore take the table text out of the paragraph alignment. Tables are detected while the PDFs are read.',
+    'Ignorar as tabelas':
+        'Ignore tables',
+    'Nenhuma':
+        'None',
+    'Números que diferem até a tolerância não são marcados (ex.: 100,00 e 100,01 com tolerância 0,01).':
+        'Numbers that differ by up to the tolerance are not marked (e.g. 100.00 and 100.01 with tolerance 0.01).',
+    'Parear as linhas':
+        'Pair rows',
+    'Pela 1ª coluna (chave)':
+        'By the 1st column (key)',
+    'Pela ordem':
+        'By order',
+    'Pelo conteúdo, em qualquer ordem':
+        'By content, in any order',
+    'Só valores numéricos contam como diferença':
+        'Only numeric values count as differences',
+    'Tabelas':
+        'Tables',
+    'Tolerância numérica (absoluta)':
+        'Numeric tolerance (absolute)',
+    'Tolerância numérica (relativa)':
+        'Numeric tolerance (relative)',
 }

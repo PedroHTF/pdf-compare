@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -41,6 +42,15 @@ from app.services.content_align import (
     UNIT_PAGE,
     UNIT_PARAGRAPH,
     UNIT_SENTENCE,
+)
+from app.services.tables import (
+    CELLS,
+    IGNORE,
+    ROWS_ANY_ORDER,
+    ROWS_BY_KEY,
+    ROWS_BY_ORDER,
+    TEXT,
+    TableOptions,
 )
 from app.services.text_diff import MARK_CHAR, MARK_PARAGRAPH, MARK_SENTENCE, MARK_WORD, TextOptions
 
@@ -89,6 +99,7 @@ class AlignSettingsTab(QScrollArea):
         layout.addWidget(self._align_group(content_align))
         layout.addWidget(self._paragraph_group())
         layout.addWidget(self._text_group())
+        layout.addWidget(self._tables_group())
         self.advanced_check = QCheckBox(tr("Mostrar opções avançadas (desempenho)"))
         layout.addWidget(self.advanced_check)
         self.advanced = self._advanced_group()
@@ -109,6 +120,7 @@ class AlignSettingsTab(QScrollArea):
             signal.connect(self._option_changed)
         self.detect_moves_check.toggled.connect(self._sync_enabled)
         self.unit_combo.currentIndexChanged.connect(self._sync_enabled)
+        self.table_mode_combo.currentIndexChanged.connect(self._sync_enabled)
         self._fill_profiles()
         self.show_profile(profile)
 
@@ -222,6 +234,37 @@ class AlignSettingsTab(QScrollArea):
         form.addRow(_muted(tr("A palavra hifenizada no fim da linha sempre é juntada.")))
         return box
 
+    def _tables_group(self) -> QGroupBox:
+        box = QGroupBox(tr("Tabelas"))
+        form = QFormLayout(box)
+        self.table_mode_combo = QComboBox()
+        self.table_mode_combo.addItem(tr("Comparar como texto corrido"), TEXT)
+        self.table_mode_combo.addItem(tr("Comparar célula a célula"), CELLS)
+        self.table_mode_combo.addItem(tr("Ignorar as tabelas"), IGNORE)
+        self.table_mode_combo.setToolTip(tr("Célula a célula e Ignorar tiram o texto das tabelas do alinhamento "
+                                            "por parágrafos. As tabelas são procuradas ao ler os PDFs."))
+        form.addRow(tr("Tabelas"), self.table_mode_combo)
+        self.table_rows_combo = QComboBox()
+        self.table_rows_combo.addItem(tr("Pela ordem"), ROWS_BY_ORDER)
+        self.table_rows_combo.addItem(tr("Pela 1ª coluna (chave)"), ROWS_BY_KEY)
+        self.table_rows_combo.addItem(tr("Pelo conteúdo, em qualquer ordem"), ROWS_ANY_ORDER)
+        form.addRow(tr("Parear as linhas"), self.table_rows_combo)
+        self.numbers_only_check = QCheckBox(tr("Só valores numéricos contam como diferença"))
+        form.addRow(self.numbers_only_check)
+        self.tolerance_spin = QDoubleSpinBox()
+        self.tolerance_spin.setRange(0, 1e9)
+        self.tolerance_spin.setDecimals(4)
+        self.tolerance_spin.setSpecialValueText(tr("Nenhuma"))
+        form.addRow(tr("Tolerância numérica (absoluta)"), self.tolerance_spin)
+        self.tolerance_pct_spin = QDoubleSpinBox()
+        self.tolerance_pct_spin.setRange(0, 100)
+        self.tolerance_pct_spin.setDecimals(2)
+        self.tolerance_pct_spin.setSuffix(" %")
+        self.tolerance_pct_spin.setSpecialValueText(tr("Nenhuma"))
+        form.addRow(tr("Tolerância numérica (relativa)"), self.tolerance_pct_spin)
+        form.addRow(_muted(tr("Números que diferem até a tolerância não são marcados (ex.: 100,00 e 100,01 com tolerância 0,01).")))
+        return box
+
     def _advanced_group(self) -> QGroupBox:
         box = QGroupBox(tr("Avançado"))
         form = QFormLayout(box)
@@ -242,7 +285,8 @@ class AlignSettingsTab(QScrollArea):
         return box
 
     def _option_widgets(self) -> List[QWidget]:
-        return [self.unit_combo, self.mark_combo, self.similarity_spin, self.gap_spin, self.short_spin, self.split_merge_check,
+        return [self.table_mode_combo, self.table_rows_combo, self.numbers_only_check, self.tolerance_spin,
+                self.tolerance_pct_spin, self.unit_combo, self.mark_combo, self.similarity_spin, self.gap_spin, self.short_spin, self.split_merge_check,
                 self.detect_moves_check, self.min_moved_spin, self.repeats_spin, self.spacing_check,
                 self.indent_check, self.short_line_check, self.list_check, self.sentence_check,
                 self.join_pages_check, self.max_lines_spin, self.case_check, self.accents_check,
@@ -298,7 +342,7 @@ class AlignSettingsTab(QScrollArea):
 
     # --- valores -----------------------------------------------------------------------
     def show_profile(self, profile: ComparisonProfile) -> None:
-        a, t = profile.align, profile.text
+        a, t, tab = profile.align, profile.text, profile.tables.normalized()
         self._hidden_align = a
         self._loading = True
         try:
@@ -322,6 +366,11 @@ class AlignSettingsTab(QScrollArea):
             self.accents_check.setChecked(t.ignore_accents)
             self.punctuation_check.setChecked(t.ignore_punctuation)
             self.numbers_check.setChecked(t.ignore_number_format)
+            self.table_mode_combo.setCurrentIndex(max(self.table_mode_combo.findData(tab.mode), 0))
+            self.table_rows_combo.setCurrentIndex(max(self.table_rows_combo.findData(tab.rows), 0))
+            self.numbers_only_check.setChecked(tab.numbers_only)
+            self.tolerance_spin.setValue(tab.tolerance)
+            self.tolerance_pct_spin.setValue(tab.tolerance_percent)
             self.candidates_spin.setValue(a.candidates)
             self.gap_cells_spin.setValue(a.gap_cells)
             self.leftover_spin.setValue(a.max_leftover_cells)
@@ -348,8 +397,11 @@ class AlignSettingsTab(QScrollArea):
                            ignore_punctuation=self.punctuation_check.isChecked(),
                            ignore_number_format=self.numbers_check.isChecked(),
                            mark_level=self.mark_combo.currentData())
+        tables = TableOptions(self.table_mode_combo.currentData(), self.table_rows_combo.currentData(),
+                              self.numbers_only_check.isChecked(), self.tolerance_spin.value(),
+                              self.tolerance_pct_spin.value())
         return ComparisonProfile(self.profile_combo.currentData() or CUSTOM, self.similarity_spin.value(),
-                                 align, text)
+                                 align, text, tables)
 
     def _sync_enabled(self) -> None:
         """Opções que não valem para a unidade "página inteira" (ou sem parágrafos movidos) ficam inativas."""
@@ -358,6 +410,10 @@ class AlignSettingsTab(QScrollArea):
                        self.repeats_spin):
             widget.setEnabled(by_text)
         self.min_moved_spin.setEnabled(by_text and self.detect_moves_check.isChecked())
+        cells = self.table_mode_combo.currentData() == CELLS
+        for widget in (self.table_rows_combo, self.numbers_only_check, self.tolerance_spin,
+                       self.tolerance_pct_spin):
+            widget.setEnabled(cells)
 
     def content_align(self) -> Optional[bool]:
         """Alinhar por conteúdo ligado/desligado (None: a janela não informou, não muda)."""

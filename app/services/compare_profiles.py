@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from typing import Dict, List, Optional
 
 from app.services.content_align import DEFAULT_OPTIONS, UNIT_PAGE, AlignOptions
+from app.services.tables import CELLS, DEFAULT_TABLES, ROWS_BY_KEY, TableOptions
 from app.services.text_diff import DEFAULT_TEXT, MARK_LEVELS, TextOptions
 
 DEFAULT_SIMILARITY = 70
@@ -32,18 +33,21 @@ class ComparisonProfile:
     similarity: int = DEFAULT_SIMILARITY                  # % mínimo de semelhança entre parágrafos
     align: AlignOptions = DEFAULT_OPTIONS
     text: TextOptions = DEFAULT_TEXT
+    tables: TableOptions = DEFAULT_TABLES
 
     def same_options(self, other: "ComparisonProfile") -> bool:
         """Mesmas opções (o nome não conta; a semelhança fica em `similarity`, não em `align`)."""
         def plain(a: AlignOptions) -> AlignOptions:
             return replace(a, threshold=DEFAULT_OPTIONS.threshold).normalized()
 
-        return (self.similarity, plain(self.align), self.text) == (other.similarity, plain(other.align), other.text)
+        return (self.similarity, plain(self.align), self.text, self.tables.normalized()) == \
+            (other.similarity, plain(other.align), other.text, other.tables.normalized())
 
     def to_dict(self) -> dict:
         align = asdict(self.align)
         align.pop("threshold", None)               # a semelhança fica em "similarity"
-        return {"name": self.name, "similarity": self.similarity, "align": align, "text": asdict(self.text)}
+        return {"name": self.name, "similarity": self.similarity, "align": align, "text": asdict(self.text),
+                "tables": asdict(self.tables)}
 
     @classmethod
     def from_dict(cls, data) -> "ComparisonProfile":
@@ -59,7 +63,8 @@ class ComparisonProfile:
         if text.mark_level not in MARK_LEVELS:
             text = replace(text, mark_level=DEFAULT_TEXT.mark_level)
         return cls(str(data.get("name", CUSTOM) or CUSTOM), similarity,
-                   _read(AlignOptions, DEFAULT_OPTIONS, data.get("align")).normalized(), text)
+                   _read(AlignOptions, DEFAULT_OPTIONS, data.get("align")).normalized(), text,
+                   _read(TableOptions, DEFAULT_TABLES, data.get("tables")).normalized())
 
 
 def _read(kind, default, data):
@@ -89,7 +94,8 @@ BUILTIN: Dict[str, ComparisonProfile] = {
     # tabelas e relatórios financeiros: páginas inteiras, só valores; texto repetido é comum
     TABLES: ComparisonProfile(TABLES, 80, replace(DEFAULT_OPTIONS, unit=UNIT_PAGE, detect_moves=False,
                                                   max_repeats=200),
-                              TextOptions(case_sensitive=False, ignore_number_format=True)),
+                              TextOptions(case_sensitive=False, ignore_number_format=True),
+                              TableOptions(CELLS, ROWS_BY_KEY)),
     # PDFs escaneados (OCR): erros de leitura, então semelhança menor e sem maiúsculas/acentos
     SCANNED: ComparisonProfile(SCANNED, 55, replace(DEFAULT_OPTIONS, short_words=3),
                                TextOptions(case_sensitive=False, ignore_accents=True,
