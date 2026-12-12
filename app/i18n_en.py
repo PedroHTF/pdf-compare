@@ -1213,4 +1213,134 @@ EN = {
         'different page (expected: p. {page})',
     'renomeado':
         'renamed',
+    ' página(s) por arquivo':
+        ' page(s) per file',
+    '(referência)':
+        '(reference)',
+    '(vazio = todas)':
+        '(empty = all)',
+    '({n} página(s) girada(s))':
+        '({n} page(s) rotated)',
+    'A cada N páginas':
+        'Every N pages',
+    'A seleção de páginas precisa ser feita no PDF de referência.':
+        'The pages must be chosen in the reference PDF.',
+    'Abrir os PDFs gerados':
+        'Open the generated PDFs',
+    'Aplicar':
+        'Apply',
+    'As páginas são escolhidas no PDF de referência; nos outros PDFs entram as páginas correspondentes (mesmo com números diferentes).':
+        'The pages are chosen in the reference PDF; the other PDFs use the matching pages (even with different numbers).',
+    'Ação':
+        'Action',
+    'Ação desconhecida.':
+        'Unknown action.',
+    'Depois da página':
+        'After page',
+    'Editar &páginas…':
+        'Edit &pages…',
+    'Editar páginas':
+        'Edit pages',
+    'Editar páginas (extrair, separar, juntar…) em um PDF ou em todos os alinhados':
+        'Edit pages (extract, split, merge…) in one PDF or in all aligned PDFs',
+    'Em todos os PDFs abertos, pelo alinhamento':
+        'In all open PDFs, following the alignment',
+    'Escolha 90°, 180° ou 270°.':
+        'Choose 90°, 180° or 270°.',
+    'Escolha a pasta onde salvar.':
+        'Choose the folder to save to.',
+    'Escolha o PDF de onde vêm as páginas inseridas.':
+        'Choose the PDF the inserted pages come from.',
+    'Escolha pelo menos dois PDFs para juntar.':
+        'Choose at least two PDFs to merge.',
+    'Escolha pelo menos um PDF.':
+        'Choose at least one PDF.',
+    'Escolher…':
+        'Choose…',
+    'Excluir páginas':
+        'Delete pages',
+    'Excluir todas as páginas de {name} deixaria o PDF vazio.':
+        'Deleting every page of {name} would leave the PDF empty.',
+    'Extrair páginas para um PDF novo':
+        'Extract pages to a new PDF',
+    'Extrair, excluir, girar, reordenar, inserir, separar ou juntar páginas, em um PDF ou em todos os alinhados (gera arquivos novos)':
+        'Extract, delete, rotate, reorder, insert, split or merge pages, in one PDF or in all aligned PDFs (creates new files)',
+    'Girar':
+        'Rotate',
+    'Girar páginas':
+        'Rotate pages',
+    'Informe as páginas (ex.: 1-3, 7).':
+        'Enter the pages (e.g. 1-3, 7).',
+    'Informe os intervalos (ex.: 1-3; 4-10).':
+        'Enter the ranges (e.g. 1-3; 4-10).',
+    'Inserir páginas de outro PDF':
+        'Insert pages from another PDF',
+    'Intercalar as páginas correspondentes':
+        'Interleave the matching pages',
+    'Intercalar precisa do alinhamento das páginas.':
+        'Interleaving needs the page alignment.',
+    'Intervalos':
+        'Ranges',
+    'Juntar':
+        'Merge',
+    'Juntar PDFs':
+        'Merge PDFs',
+    'Nenhuma página de {name} corresponde à seleção.':
+        'No page of {name} matches the selection.',
+    'No início':
+        'At the beginning',
+    'Nova ordem':
+        'New order',
+    'Não foi possível gravar na pasta “{name}”: {error}':
+        'Could not write to the folder “{name}”: {error}',
+    'Nível dos marcadores':
+        'Bookmark level',
+    'Os PDFs abertos não são alterados: o resultado é sempre gravado em arquivos novos, com os marcadores das páginas mantidas.':
+        'The open PDFs are not changed: the result is always saved to new files, with the bookmarks of the kept pages.',
+    'PDF':
+        'PDF',
+    'Para aplicar em vários PDFs é preciso saber quais páginas se correspondem.':
+        'To apply to several PDFs, the matching pages must be known.',
+    'Por intervalos (ex.: 1-3; 4-10)':
+        'By ranges (e.g. 1-3; 4-10)',
+    'Por marcadores (um PDF por capítulo)':
+        'By bookmarks (one PDF per chapter)',
+    'Prévia':
+        'Preview',
+    'Página fora do PDF: “{part}” (o PDF tem {n} páginas)':
+        'Page outside the PDF: “{part}” (the PDF has {n} pages)',
+    'Páginas':
+        'Pages',
+    'Páginas de':
+        'Pages from',
+    'Páginas inseridas':
+        'Inserted pages',
+    'Páginas inválidas: “{part}”':
+        'Invalid pages: “{part}”',
+    'Páginas não gravadas':
+        'Pages not saved',
+    'Reordenar páginas':
+        'Reorder pages',
+    'Salvar na pasta':
+        'Save to folder',
+    'Separar':
+        'Split',
+    'Separar em vários PDFs':
+        'Split into several PDFs',
+    'Só neste PDF':
+        'Only in this PDF',
+    'Tamanho':
+        'Size',
+    'Um PDF depois do outro':
+        'One PDF after the other',
+    'ex.: 1-3, 7':
+        'e.g. 1-3, 7',
+    'todas':
+        'all',
+    '{file} — {n} página(s): {parts}':
+        '{file} — {n} page(s): {parts}',
+    '{name} não tem marcadores no nível {level}.':
+        '{name} has no bookmarks at level {level}.',
+    '{n} PDF(s) gravado(s) em “{folder}”.':
+        '{n} PDF(s) saved to “{folder}”.',
 }

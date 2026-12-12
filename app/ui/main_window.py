@@ -311,6 +311,9 @@ class MainWindow(QMainWindow):
         self.act_report = self._action(tr("&Relatório de diferenças…"), self.export_report, ["Ctrl+Shift+R"],
                                        tr("Salvar a lista de mudanças entre os PDFs (página, texto antes e depois) "
                                           "em PDF, HTML ou CSV"))
+        self.act_edit_pages = self._action(tr("Editar &páginas…"), self.open_page_editor, ["Ctrl+Shift+E"],
+                                           tr("Extrair, excluir, girar, reordenar, inserir, separar ou juntar "
+                                              "páginas, em um PDF ou em todos os alinhados (gera arquivos novos)"))
         self.act_close_all = self._action(tr("&Fechar todos"), self.close_all, ["Ctrl+Shift+W"],
                                           tr("Fechar todos os PDFs"), S.SP_DialogCloseButton)
         self.act_quit = self._action(tr("Sai&r"), self.close, ["Ctrl+Q"], tr("Sair do programa"))
@@ -476,6 +479,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.act_export)
         m.addAction(self.act_report)
+        m.addAction(self.act_edit_pages)
         m.addSeparator()
         m.addAction(self.act_close_all)
         m.addSeparator()
@@ -1312,7 +1316,7 @@ class MainWindow(QMainWindow):
 
         for action in (self.act_close_all, self.act_fit_width, self.act_fit_page,
                        self.act_zoom_in, self.act_zoom_out, self.act_find, self.act_export,
-                       self.act_save_session, *self.tool_actions.values()):
+                       self.act_save_session, self.act_edit_pages, *self.tool_actions.values()):
             action.setEnabled(has)
         self.act_undo.setEnabled(bool(self._undo))
         self.act_redo.setEnabled(bool(self._redo))
@@ -1385,6 +1389,7 @@ class MainWindow(QMainWindow):
             ("Ctrl+Shift+O", tr("Abrir todos os PDFs de uma pasta")),
             ("Ctrl+S", tr("Salvar sessão (PDFs, páginas e zoom)")),
             ("Ctrl+E", tr("Exportar comparação ou páginas atuais (PDF/PNG)")),
+            ("Ctrl+Shift+E", tr("Editar páginas (extrair, separar, juntar…) em um PDF ou em todos os alinhados")),
             ("→ / Page Down", tr("Próxima página em todos os PDFs")),
             ("← / Page Up", tr("Página anterior em todos os PDFs")),
             ("Ctrl+Home / Ctrl+End", tr("Início / fim de todos os PDFs")),
@@ -3324,6 +3329,47 @@ class MainWindow(QMainWindow):
             path += f".{ext}"
         self.settings.setValue("files/export_dir", str(Path(path).parent))
         self.save_report(path)
+
+    def page_mapping(self):
+        """Correspondência das páginas da referência com os outros PDFs (alinhamento ou deslocamentos)."""
+        from app.services.page_edit import Mapping
+
+        ref = self.reference_index()
+        if self.nav.by_rows:
+            return Mapping(self.nav.rows, ref)
+        return Mapping.by_offsets([s.page_count for s in self.sessions], [s.offset for s in self.sessions], ref)
+
+    def open_page_editor(self) -> None:
+        from app.ui.page_edit_dialog import PageEditDialog
+
+        if not self.sessions:
+            return
+        ref = self.reference_index()
+        folder = str(self.settings.value("files/edit_dir", "") or self.sessions[ref].path.parent)
+        dialog = PageEditDialog([s.name for s in self.sessions], [s.page_count for s in self.sessions], ref,
+                                [self.nav.page_for(i) for i in range(len(self.sessions))], self.page_mapping(),
+                                [[(b.level, b.title, b.page) for b in self.bookmarks_of(i)]
+                                 for i in range(len(self.sessions))], folder, self)
+        if dialog.exec():
+            self.run_page_edit(dialog.plan, dialog.folder(), dialog.open_check.isChecked())
+
+    def run_page_edit(self, plan, folder: str, open_results: bool = False) -> List[Path]:
+        from app.services.page_edit import EditError, write_plan
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            written = write_plan(plan, [s.doc for s in self.sessions], folder)
+        except EditError as exc:
+            self._notify("warning", tr("Páginas não gravadas"), str(exc))
+            return []
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.settings.setValue("files/edit_dir", folder)
+        self.statusBar().showMessage(tr("{n} PDF(s) gravado(s) em “{folder}”.", n=len(written),
+                                        folder=Path(folder).name), 6000)
+        if open_results and written:
+            self.add_files(written)
+        return written
 
     def build_report(self):
         from datetime import datetime
