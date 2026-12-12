@@ -69,6 +69,10 @@ Na primeira execução o Windows SmartScreen pode avisar que o programa não é 
 | Trocar cor, preenchimento, espessura, opacidade, fonte | Barra de marcação: vale para as próximas marcações e para a selecionada |
 | Ver todas as marcações | **Exibir › Lista de marcações** (Ctrl+Shift+P), com filtro por tipo e cor |
 | Configurações (idiomas, cores, estilo padrão) | **Editar › Configurações…** (Ctrl+,) |
+| Escolher como os PDFs são alinhados e comparados | **Editar › Configurações… › Alinhamento e comparação**: perfil (Padrão, Contratos, Tabelas e relatórios financeiros, PDFs escaneados, ou os seus), alinhar por parágrafo, frase, linha ou página inteira, limites de semelhança, como separar parágrafos, parágrafos movidos, destacar por caractere, palavra, frase ou parágrafo, e o que não conta como diferença (maiúsculas, acentos, pontuação, formato dos números) |
+| Comparar tabelas célula a célula | **Configurações › Alinhamento e comparação › Tabelas**: *célula a célula* (linhas pela ordem, pela 1ª coluna ou em qualquer ordem; só números; tolerância numérica) ou *ignorar as tabelas* |
+| Ver e comparar os marcadores (bookmarks) | **Exibir › Marcadores** (Ctrl+Shift+B): o sumário de cada PDF, com o que é novo, renomeado, removido ou está em outra página; um clique leva todos os PDFs ao marcador correspondente. Marcadores de mesmo título também podem ser pontos de alinhamento |
+| Extrair, excluir, girar, reordenar, inserir, separar ou juntar páginas | **Arquivo › Editar páginas…** (Ctrl+Shift+E): em um PDF ou em **todos os PDFs abertos, pelo alinhamento** (páginas escolhidas na referência). Sempre gera arquivos novos, com os marcadores |
 | Exportar | **Exportar…** (Ctrl+E): comparação lado a lado (posição atual ou todas), página atual de cada PDF, ou cada PDF com as anotações. PDF ou PNG |
 | Pesquisar em PDF escaneado | **Ferramentas › Reconhecer texto em PDFs escaneados (OCR)** — requer o Tesseract (veja abaixo) |
 | Zoom | Ctrl + roda do mouse, Ctrl++ / Ctrl+-, ou a lista de zoom (largura, página inteira, %) |
@@ -95,7 +99,8 @@ trocar, use **Ferramentas › Idioma / Language** e reinicie o programa.
 palavra por palavra. Cores: **verde** = incluído, **vermelho** (tachado) = removido,
 **azul** = alterado. A comparação ignora quebras de linha e de página (texto que só mudou de
 página não aparece como diferença) e a pontuação nas bordas das palavras; maiúsculas e acentos
-contam. A barra de status mostra o total por PDF. As cores podem ser trocadas em
+contam (tudo isso pode ser mudado em **Configurações › Alinhamento e comparação**, junto com destacar
+por caractere, frase ou parágrafo). A barra de status mostra o total por PDF. As cores podem ser trocadas em
 **Editar › Configurações… › Comparação**.
 
 **Diferença visual (opcional).** Compara a aparência das páginas pixel a pixel: renderiza as duas
@@ -115,7 +120,8 @@ o 3º com o 2º, e assim por diante.
 **Alinhamento por conteúdo.** O texto de cada PDF é dividido em parágrafos (um parágrafo cortado
 por uma quebra de página é juntado de novo) e cada parágrafo recebe uma nota de semelhança, palavra
 por palavra, com os parágrafos do outro PDF. A partir de 70% (ajustável em Configurações ›
-O que comparar › Semelhança mínima entre parágrafos) eles são considerados o mesmo parágrafo. Os pares
+Alinhamento e comparação, onde também dá para alinhar por frase, linha ou página inteira e ligar ou
+desligar cada etapa) eles são considerados o mesmo parágrafo. Os pares
 que seguem a ordem nos dois PDFs são alinhados; entre eles, parágrafos muito reescritos, divididos em
 dois ou juntados em um também são pareados pela ordem. Os que mudaram de lugar aparecem como
 **parágrafos movidos**: na rolagem contínua, o parágrafo e o lugar onde ele estava ganham um selo

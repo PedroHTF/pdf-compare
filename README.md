@@ -72,6 +72,10 @@ language (Portuguese if Windows is in Portuguese, English otherwise). To switch,
 | Change color, fill, width, opacity, font | Markup toolbar: applies to the next marks and to the selected one |
 | See all marks | **View › Marks list** (Ctrl+Shift+P), filtered by type and color |
 | Settings (languages, colors, default style) | **Edit › Settings…** (Ctrl+,) |
+| Choose how PDFs are aligned and compared | **Edit › Settings… › Alignment and comparison**: a profile (Default, Contracts, Tables and financial reports, Scanned PDFs, or your own), align by paragraph, sentence, line or whole page, similarity thresholds, how paragraphs are split, moved paragraphs, highlight by character, word, sentence or paragraph, and what does not count as a difference (case, accents, punctuation, number format) |
+| Compare tables cell by cell | **Settings › Alignment and comparison › Tables**: *cell by cell* (rows by order, by the 1st column or in any order; numbers only; numeric tolerance) or *ignore tables* |
+| See and compare bookmarks | **View › Bookmarks** (Ctrl+Shift+B): each PDF's outline with what is new, renamed, removed or on another page; a click takes every PDF to the matching bookmark. Bookmarks with the same title can also be used as alignment points |
+| Extract, delete, rotate, reorder, insert, split or merge pages | **File › Edit pages…** (Ctrl+Shift+E): in one PDF or in **all open PDFs following the alignment** (pages chosen in the reference). Always creates new files, keeping the bookmarks |
 | Export | **Export…** (Ctrl+E): side-by-side comparison (current position or all), current page of each PDF, or each PDF with its marks. PDF or PNG |
 | Search scanned PDFs | **Tools › Recognize text in scanned PDFs (OCR)**, requires Tesseract (see below) |
 | Zoom | Ctrl + mouse wheel, Ctrl++ / Ctrl+-, or the zoom list (width, whole page, %) |
@@ -91,8 +95,9 @@ hyphenated across lines. Scanned (image-only) PDFs become searchable with OCR on
 **Compare text.** The first PDF opened is the reference; each of the others is compared with it,
 word by word. Default colors: **green** = added, **red** (struck through) = removed,
 **blue** = changed. The comparison ignores line and page breaks (text that only moved to another
-page is not a difference) and punctuation at the edges of words; case and accents count. The
-status bar shows the total per PDF. Colors can be changed in **Edit › Settings… › Comparison**.
+page is not a difference) and punctuation at the edges of words; case and accents count (all of
+this can be changed in **Settings › Alignment and comparison**, together with highlighting by
+character, sentence or paragraph). The status bar shows the total per PDF. Colors can be changed in **Edit › Settings… › Comparison**.
 
 **Visual difference (optional).** Compares how pages look, pixel by pixel: renders both pages in
 grayscale, computes the difference and groups the changed areas. It finds what the text comparison
@@ -109,8 +114,8 @@ the 1st, the 3rd with the 2nd, and so on.
 
 **Align by content.** Each PDF's text is split into paragraphs (a paragraph cut by a page break is
 joined again) and each paragraph gets a word-by-word similarity score against the other PDF's
-paragraphs. From 70% on (adjustable in Settings › What to compare › Minimum similarity
-between paragraphs) they count as the same paragraph. Pairs that follow the order in both PDFs are aligned;
+paragraphs. From 70% on (adjustable in Settings › Alignment and comparison, where you can also align
+by sentence, line or whole page and turn each step on or off) they count as the same paragraph. Pairs that follow the order in both PDFs are aligned;
 between them, heavily rewritten paragraphs, paragraphs split in two or merged into one are also paired
 by order. Paragraphs that changed place show up as **moved paragraphs**: in continuous scrolling the
 paragraph and the place where it was get a purple badge, and a click opens a side-by-side comparison

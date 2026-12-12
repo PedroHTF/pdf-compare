@@ -3,6 +3,101 @@
 Cada versão tem um `### Resumo` (português) e um `### Summary` (inglês) curtos: eles viram o texto
 "O que mudou" / "What's new" da Release no GitHub (`tools/release_notes.py`). Os detalhes vêm depois.
 
+## [0.6.0] - 2026-12-12
+
+### Resumo
+
+- **Alinhamento e comparação sob seu controle:** nova aba nas Configurações com perfis (Padrão, Contratos, Tabelas e relatórios financeiros, PDFs escaneados, ou os seus) e cada opção do alinhamento: alinhar por parágrafo, frase, linha ou página inteira, limites de semelhança, como separar parágrafos e parágrafos movidos.
+- **O que conta como diferença:** ignorar maiúsculas, acentos, pontuação ou o formato dos números (1.000,00 = 1000), e destacar por caractere, palavra, frase ou parágrafo.
+- **Tabelas:** comparadas célula a célula (linhas pela ordem, pela 1ª coluna ou em qualquer ordem, só números, com tolerância) ou deixadas de fora.
+- **Marcadores (bookmarks):** painel com o sumário de cada PDF e as diferenças; um clique leva todos ao mesmo capítulo; podem servir de pontos de alinhamento e entram no relatório.
+- **Editar páginas:** extrair, excluir, girar, reordenar, inserir, separar e juntar, em um PDF ou em todos os alinhados de uma vez. Sempre gera arquivos novos.
+
+### Summary
+
+- **Alignment and comparison under your control:** a new Settings tab with profiles (Default, Contracts, Tables and financial reports, Scanned PDFs, or your own) and every alignment option: align by paragraph, sentence, line or whole page, similarity thresholds, how paragraphs are split, and moved paragraphs.
+- **What counts as a difference:** ignore case, accents, punctuation or number format (1.000,00 = 1000), and highlight by character, word, sentence or paragraph.
+- **Tables:** compared cell by cell (rows by order, by the 1st column or in any order, numbers only, with tolerance) or left out.
+- **Bookmarks:** a panel with each PDF's outline and its differences; a click takes every PDF to the same chapter; they can be alignment points and appear in the report.
+- **Edit pages:** extract, delete, rotate, reorder, insert, split and merge, in one PDF or in all aligned PDFs at once. Always creates new files.
+
+### Português
+
+**Configurações › Alinhamento e comparação** (nova aba)
+- Perfis prontos e perfis salvos por você (Salvar como…, Excluir). Mexer numa opção muda o perfil para
+  "Personalizado"; a sessão salva (.pdfcompare) guarda o perfil em uso e o reaplica ao abrir.
+- Alinhar por: parágrafo (padrão), frase, linha ou página inteira (só pareia as páginas).
+- Semelhança mínima (saiu de "O que comparar"), limite entre parágrafos já pareados, títulos curtos,
+  aceitar parágrafo dividido/juntado, detectar parágrafos movidos e tamanho mínimo, ignorar texto
+  repetido.
+- Como separar parágrafos: espaço entre linhas, recuo, linha curta, itens de lista, exigir fim de
+  frase, juntar na quebra de página, tamanho máximo.
+- Destacar as diferenças por caractere (só as letras trocadas; posição estimada), palavra, frase
+  inteira ou parágrafo inteiro.
+- Não conta como diferença: maiúsculas, acentos, pontuação nas pontas, formato dos números.
+- Avançado (escondido): limites de desempenho.
+- Os padrões são o comportamento da v0.5.0, e os resultados já salvos no cache continuam valendo.
+
+**Tabelas**
+- Como texto corrido (padrão), célula a célula ou ignoradas. Nos dois últimos modos, o texto das
+  tabelas sai do alinhamento por parágrafos. As tabelas são procuradas pela grade desenhada; tabelas
+  sem linhas continuam como texto.
+- Célula a célula: tabelas e colunas pareadas pelo cabeçalho; linhas pela ordem, pela 1ª coluna
+  (chave) ou pelo conteúdo em qualquer ordem; só valores numéricos; tolerância absoluta e relativa.
+  Células alteradas, linhas e colunas incluídas ou removidas são destacadas e entram no relatório.
+
+**Marcadores (Exibir › Marcadores, Ctrl+Shift+B)**
+- Árvore de marcadores de cada PDF, com novo, renomeado, página diferente da esperada e os que só
+  existem na referência.
+- Clique leva à página; os outros PDFs vão ao marcador correspondente (opção no painel).
+- Opção para usar marcadores de mesmo título como pontos de alinhamento (os ajustes feitos à mão
+  têm prioridade) e para listar as diferenças no relatório.
+
+**Editar páginas (Arquivo › Editar páginas…, Ctrl+Shift+E)**
+- Extrair, excluir, girar, reordenar, inserir páginas de outro PDF, separar (por intervalos, a cada N
+  páginas ou por marcadores) e juntar (em sequência ou intercalando as páginas correspondentes).
+- Em um PDF ou em todos os PDFs abertos, pelo alinhamento: as páginas são escolhidas na referência e,
+  em cada versão, entram as correspondentes (também as páginas incluídas no meio do trecho).
+- Prévia antes de salvar; os PDFs abertos não mudam; arquivos novos, sem sobrescrever, com os
+  marcadores das páginas mantidas.
+
+### English
+
+**Settings › Alignment and comparison** (new tab)
+- Built-in profiles and profiles you save (Save as…, Delete). Changing an option switches the profile
+  to "Custom"; a saved session (.pdfcompare) keeps the profile in use and applies it when opened.
+- Align by: paragraph (default), sentence, line or whole page (pairs pages only).
+- Minimum similarity (moved from "What to compare"), threshold between paired paragraphs, short
+  titles, accept split/merged paragraphs, detect moved paragraphs and minimum size, ignore repeated text.
+- How to split paragraphs: line spacing, indent, short line, list items, require a sentence end, join
+  across page breaks, maximum length.
+- Highlight differences by character (only the changed letters; estimated position), word, whole
+  sentence or whole paragraph.
+- Not a difference: case, accents, punctuation at word ends, number format.
+- Advanced (hidden): performance limits.
+- Defaults are the v0.5.0 behavior, and results already in the cache stay valid.
+
+**Tables**
+- As running text (default), cell by cell or ignored. In the last two modes the table text leaves the
+  paragraph alignment. Tables are found by their drawn grid; tables without lines stay as text.
+- Cell by cell: tables and columns paired by header; rows by order, by the 1st column (key) or by
+  content in any order; numbers only; absolute and relative tolerance. Changed cells and added or
+  removed rows and columns are highlighted and listed in the report.
+
+**Bookmarks (View › Bookmarks, Ctrl+Shift+B)**
+- Each PDF's bookmark tree, with new, renamed, unexpected page and the ones only in the reference.
+- A click goes to the page; the other PDFs go to the matching bookmark (option in the panel).
+- Option to use same-title bookmarks as alignment points (manual adjustments take priority) and to
+  list the differences in the report.
+
+**Edit pages (File › Edit pages…, Ctrl+Shift+E)**
+- Extract, delete, rotate, reorder, insert pages from another PDF, split (by ranges, every N pages or
+  by bookmarks) and merge (in sequence or interleaving the matching pages).
+- In one PDF or in all open PDFs following the alignment: pages are chosen in the reference and each
+  version gets the matching ones (including pages added inside the range).
+- Preview before saving; the open PDFs are not changed; new files, never overwriting, with the
+  bookmarks of the kept pages.
+
 ## [0.5.0] - 2026-12-02
 
 ### Resumo
