@@ -1006,8 +1006,6 @@ EN = {
         'Paragraphs that changed place between the PDFs, compared side by side',
     'Parágrafos que mudaram de lugar entre os PDFs. Na rolagem contínua, cada parágrafo movido e o lugar onde ele estava ganham um selo roxo; clique no selo para voltar aqui.':
         'Paragraphs that changed place between the PDFs. In continuous scrolling, each moved paragraph and the place where it was get a purple badge; click the badge to come back here.',
-    'Semelhança mínima entre parágrafos':
-        'Minimum similarity between paragraphs',
     'Semelhança: {pct}% (palavras alteradas em destaque).':
         'Similarity: {pct}% (changed words highlighted).',
     'Texto igual nos dois PDFs; só mudou de lugar.':
@@ -1047,8 +1045,6 @@ EN = {
         'Candidates kept per paragraph',
     'Como separar parágrafos':
         'How to split paragraphs',
-    'Comparação de texto: o que não conta como diferença':
-        'Text comparison: what does not count as a difference',
     'Contratos':
         'Contracts',
     'Detectar parágrafos movidos':
@@ -1125,4 +1121,30 @@ EN = {
         'Use the profile',
     'Valores maiores acham mais correspondências em documentos longos, mas demoram mais.':
         'Higher values find more matches in long documents, but take longer.',
+    'Alinhar por':
+        'Align by',
+    'Caractere':
+        'Character',
+    'Caractere: numa palavra trocada, só as letras diferentes (posição estimada). Frase/parágrafo: destaca o trecho inteiro que tem alguma diferença.':
+        'Character: in a replaced word, only the different letters (estimated position). Sentence/paragraph: highlights the whole passage that has any difference.',
+    'Comparação de texto':
+        'Text comparison',
+    'Destacar as diferenças por':
+        'Highlight differences by',
+    'Frase':
+        'Sentence',
+    'Frase inteira':
+        'Whole sentence',
+    'Não conta como diferença:':
+        'Does not count as a difference:',
+    'O que é comparado com o quê para alinhar os PDFs. Página inteira: só pareia as páginas (sem parágrafos movidos nem espaços dentro da página).':
+        'What is compared with what to align the PDFs. Whole page: only pairs the pages (no moved paragraphs or spaces inside the page).',
+    'Palavra':
+        'Word',
+    'Parágrafo':
+        'Paragraph',
+    'Parágrafo inteiro':
+        'Whole paragraph',
+    'Semelhança mínima':
+        'Minimum similarity',
 }

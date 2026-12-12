@@ -12,8 +12,8 @@ import json
 from dataclasses import asdict, dataclass, fields, replace
 from typing import Dict, List, Optional
 
-from app.services.content_align import DEFAULT_OPTIONS, AlignOptions
-from app.services.text_diff import DEFAULT_TEXT, TextOptions
+from app.services.content_align import DEFAULT_OPTIONS, UNIT_PAGE, AlignOptions
+from app.services.text_diff import DEFAULT_TEXT, MARK_LEVELS, TextOptions
 
 DEFAULT_SIMILARITY = 70
 MIN_SIMILARITY = 40
@@ -55,9 +55,11 @@ class ComparisonProfile:
         except (TypeError, ValueError):
             similarity = DEFAULT_SIMILARITY
         similarity = min(max(similarity, MIN_SIMILARITY), 100)
+        text = _read(TextOptions, DEFAULT_TEXT, data.get("text"))
+        if text.mark_level not in MARK_LEVELS:
+            text = replace(text, mark_level=DEFAULT_TEXT.mark_level)
         return cls(str(data.get("name", CUSTOM) or CUSTOM), similarity,
-                   _read(AlignOptions, DEFAULT_OPTIONS, data.get("align")).normalized(),
-                   _read(TextOptions, DEFAULT_TEXT, data.get("text")))
+                   _read(AlignOptions, DEFAULT_OPTIONS, data.get("align")).normalized(), text)
 
 
 def _read(kind, default, data):
@@ -84,8 +86,9 @@ BUILTIN: Dict[str, ComparisonProfile] = {
     # contratos: parágrafos reescritos e movidos, pontuação e formato de números não importam
     CONTRACTS: ComparisonProfile(CONTRACTS, 65, DEFAULT_OPTIONS,
                                  TextOptions(ignore_punctuation=True, ignore_number_format=True)),
-    # tabelas e relatórios financeiros: só valores; texto repetido é comum
-    TABLES: ComparisonProfile(TABLES, 80, replace(DEFAULT_OPTIONS, detect_moves=False, max_repeats=200),
+    # tabelas e relatórios financeiros: páginas inteiras, só valores; texto repetido é comum
+    TABLES: ComparisonProfile(TABLES, 80, replace(DEFAULT_OPTIONS, unit=UNIT_PAGE, detect_moves=False,
+                                                  max_repeats=200),
                               TextOptions(case_sensitive=False, ignore_number_format=True)),
     # PDFs escaneados (OCR): erros de leitura, então semelhança menor e sem maiúsculas/acentos
     SCANNED: ComparisonProfile(SCANNED, 55, replace(DEFAULT_OPTIONS, short_words=3),

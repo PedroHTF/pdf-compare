@@ -31,6 +31,13 @@ CHANGED = "changed"   # palavra trocada
 # para não travar a interface com documentos completamente diferentes.
 MAX_WORD_PAIRS = 4_000_000
 
+# nível da marcação: o que é destacado quando há diferença
+MARK_CHAR = "char"              # só os caracteres trocados dentro da palavra
+MARK_WORD = "word"              # a palavra (padrão)
+MARK_SENTENCE = "sentence"      # a frase inteira
+MARK_PARAGRAPH = "paragraph"    # o parágrafo inteiro
+MARK_LEVELS = (MARK_CHAR, MARK_WORD, MARK_SENTENCE, MARK_PARAGRAPH)
+
 
 @dataclass(frozen=True)
 class TextOptions:
@@ -43,12 +50,14 @@ class TextOptions:
     ignore_accents: bool = False        # "ação" e "acao" são iguais
     ignore_punctuation: bool = True     # pontuação nas pontas das palavras não conta ("prazo," = "prazo")
     ignore_number_format: bool = False  # "1.000,00" = "1000" = "1,000.00"
+    mark_level: str = MARK_WORD         # caractere, palavra, frase ou parágrafo (MARK_LEVELS)
 
     def key(self) -> str:
         """Texto curto que identifica as opções (vazio = padrão, para manter o cache antigo)."""
         if self == DEFAULT_TEXT:
             return ""
-        return "txt=" + "".join(str(int(getattr(self, f.name))) for f in fields(self))
+        return "txt=" + "".join(str(int(v)) if isinstance(v, bool) else f":{v}"
+                                for v in (getattr(self, f.name) for f in fields(self)))
 
 
 DEFAULT_TEXT = TextOptions()
@@ -206,23 +215,35 @@ def diff_pair(
     options = _options(text, case_sensitive, ignore_accents)
     wa, la = _words(ref, options, ref_pages)
     wb, lb = _words(other, options, other_pages)
-    marks_a: List[DiffMark] = []
-    marks_b: List[DiffMark] = []
+    ranges_a: List[WordRange] = []
+    ranges_b: List[WordRange] = []
     for a0, a1, b0, b1 in _changed_ranges(wa, la, wb, lb, sync):
-        _diff_words(wa, a0, a1, wb, b0, b1, marks_a, marks_b)
-    return marks_a, marks_b
+        _diff_words(wa, a0, a1, wb, b0, b1, ranges_a, ranges_b)
+    level = options.mark_level
+    if level == MARK_CHAR:
+        return _char_marks(wa, wb, ranges_a, ranges_b)
+    if level in (MARK_SENTENCE, MARK_PARAGRAPH):
+        ranges_a = _widen(ranges_a, _groups(wa, la, level))
+        ranges_b = _widen(ranges_b, _groups(wb, lb, level))
+    return ([m for s, e, kind, _ in ranges_a for m in _marks(wa, s, e, kind)],
+            [m for s, e, kind, _ in ranges_b for m in _marks(wb, s, e, kind)])
 
 
-def _diff_words(wa, a0, a1, wb, b0, b1, marks_a, marks_b) -> None:
+# trecho de palavras marcado: (início, fim, tipo, início do trecho correspondente no outro PDF, se as
+# palavras se correspondem uma a uma, ou -1)
+WordRange = Tuple[int, int, str, int]
+
+
+def _diff_words(wa, a0, a1, wb, b0, b1, ranges_a: List[WordRange], ranges_b: List[WordRange]) -> None:
     if a0 == a1:
-        marks_b.extend(_marks(wb, b0, b1, ADDED))
+        ranges_b.append((b0, b1, ADDED, -1))
         return
     if b0 == b1:
-        marks_a.extend(_marks(wa, a0, a1, REMOVED))
+        ranges_a.append((a0, a1, REMOVED, -1))
         return
     if (a1 - a0) * (b1 - b0) > MAX_WORD_PAIRS:
-        marks_a.extend(_marks(wa, a0, a1, CHANGED))
-        marks_b.extend(_marks(wb, b0, b1, CHANGED))
+        ranges_a.append((a0, a1, CHANGED, -1))
+        ranges_b.append((b0, b1, CHANGED, -1))
         return
     ta = [w.text for w in wa[a0:a1]]
     tb = [w.text for w in wb[b0:b1]]
@@ -230,12 +251,85 @@ def _diff_words(wa, a0, a1, wb, b0, b1, marks_a, marks_b) -> None:
         if tag == "equal":
             continue
         if tag == "replace":
-            marks_a.extend(_marks(wa, a0 + i1, a0 + i2, CHANGED))
-            marks_b.extend(_marks(wb, b0 + j1, b0 + j2, CHANGED))
+            same = i2 - i1 == j2 - j1       # palavra por palavra: guarda onde começa a correspondente
+            ranges_a.append((a0 + i1, a0 + i2, CHANGED, b0 + j1 if same else -1))
+            ranges_b.append((b0 + j1, b0 + j2, CHANGED, a0 + i1 if same else -1))
         elif tag == "delete":
-            marks_a.extend(_marks(wa, a0 + i1, a0 + i2, REMOVED))
+            ranges_a.append((a0 + i1, a0 + i2, REMOVED, -1))
         else:
-            marks_b.extend(_marks(wb, b0 + j1, b0 + j2, ADDED))
+            ranges_b.append((b0 + j1, b0 + j2, ADDED, -1))
+
+
+_SENTENCE_END = re.compile(r"[.!?;…][\"'”’)\]]*$")
+
+
+def _groups(words: Sequence[_Word], lines: Sequence[Tuple[int, int]], level: str) -> List[Tuple[int, int]]:
+    """Frases ou parágrafos, como intervalos [início, fim) de palavras."""
+    if level == MARK_SENTENCE:
+        out, start = [], 0
+        for k, w in enumerate(words):
+            if _SENTENCE_END.search(w.raw or w.text):
+                out.append((start, k + 1))
+                start = k + 1
+        if start < len(words):
+            out.append((start, len(words)))
+        return out
+    from app.services.content_align import Line, paragraphs   # evita import circular
+
+    objs = []
+    for s, e in lines:
+        rects = [r for w in words[s:e] for r in w.rects] or [(0.0, 0.0, 0.0, 0.0)]
+        top, bottom = min(r[1] for r in rects), max(r[3] for r in rects)
+        objs.append(Line(words[s].page, top, " ".join(w.text for w in words[s:e]), bottom, top,
+                         min(r[0] for r in rects), max(r[2] for r in rects),
+                         " ".join(w.raw or w.text for w in words[s:e])))
+    return [(lines[p.first][0], lines[p.last - 1][1]) for p in paragraphs(objs)]
+
+
+def _widen(ranges: Sequence[WordRange], groups: Sequence[Tuple[int, int]]) -> List[WordRange]:
+    """Cada frase/parágrafo com alguma diferença é marcado inteiro (alterado, se houver mais de um tipo)."""
+    kinds: Dict[int, set] = {}
+    starts = [g[0] for g in groups]
+    import bisect
+
+    for s, e, kind, _ in ranges:
+        first = max(bisect.bisect_right(starts, s) - 1, 0)
+        last = max(bisect.bisect_right(starts, max(e - 1, s)) - 1, 0)
+        for g in range(first, last + 1):
+            kinds.setdefault(g, set()).add(kind)
+    return [(groups[g][0], groups[g][1], next(iter(k)) if len(k) == 1 else CHANGED, -1)
+            for g, k in sorted(kinds.items())]
+
+
+def _char_marks(wa, wb, ranges_a: Sequence[WordRange], ranges_b: Sequence[WordRange]):
+    """Marcação por caractere: numa palavra trocada por outra, só a parte diferente é destacada.
+
+    A posição dos caracteres é estimada pela largura da palavra (o PDF só dá a
+    caixa da palavra inteira).
+    """
+    def side(words, others, ranges) -> List[DiffMark]:
+        out: List[DiffMark] = []
+        for s, e, kind, other in ranges:
+            if other < 0:
+                out.extend(_marks(words, s, e, kind))
+                continue
+            for k in range(e - s):
+                word = words[s + k]
+                if len(word.rects) != 1 or not word.text:
+                    out.extend(_marks(words, s + k, s + k + 1, kind))
+                    continue
+                x0, y0, x1, y1 = word.rects[0]
+                width = (x1 - x0) / len(word.text)
+                ops = SequenceMatcher(None, word.text, others[other + k].text, autojunk=False).get_opcodes()
+                rects = [(x0 + i1 * width, y0, x0 + i2 * width, y1)
+                         for tag, i1, i2, _, _ in ops if tag in ("replace", "delete") and i2 > i1]
+                if not rects:     # só caracteres incluídos no outro: marca a posição com uma barra fina
+                    pos = next((i1 for tag, i1, _, _, _ in ops if tag == "insert"), len(word.text))
+                    rects = [(x0 + pos * width - 1.0, y0, x0 + pos * width + 1.0, y1)]
+                out.append(DiffMark(word.page, tuple(rects), kind))
+        return out
+
+    return side(wa, wb, ranges_a), side(wb, wa, ranges_b)
 
 
 def diff_documents(indexes: Sequence[DocumentIndex], **options) -> List[List[DiffMark]]:
