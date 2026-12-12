@@ -208,6 +208,7 @@ class AlignOptions:
     split_list_items: bool = True               # item de lista (a), 1., •…)
     require_sentence_end: bool = True           # recuo/linha curta/item só separam depois de um fim de frase
     join_pages: bool = True                     # juntar o parágrafo cortado pela quebra de página
+    use_bookmarks: bool = False                 # marcadores de mesmo título viram pontos de alinhamento
 
     def normalized(self) -> "AlignOptions":
         """Valores dentro dos limites aceitos (configurações antigas ou editadas à mão)."""
@@ -234,7 +235,7 @@ class AlignOptions:
 
 DEFAULT_OPTIONS = AlignOptions()
 BOOL_OPTIONS = ("allow_split_merge", "detect_moves", "split_spacing", "split_indent", "split_short_line",
-                "split_list_items", "require_sentence_end", "join_pages")
+                "split_list_items", "require_sentence_end", "join_pages", "use_bookmarks")
 
 
 def similarity(a: Sequence[str], b: Sequence[str]) -> float:
@@ -710,10 +711,15 @@ def _increasing_subset(candidates: Sequence[Tuple[int, int, float]]) -> List[Tup
 
 
 MANUAL_WEIGHT = 1e9
+HINT_WEIGHT = 1e6     # pares sugeridos (marcadores): valem mais que os votos e menos que os do usuário
 
 
-def align_pages(match: PairMatch, manual: Sequence[Tuple[int, int]] = ()) -> List[PagePair]:
-    """Sequência de pares de páginas (a, b), em ordem, cobrindo todas as páginas dos dois PDFs."""
+def align_pages(match: PairMatch, manual: Sequence[Tuple[int, int]] = (),
+                hints: Sequence[Tuple[int, int]] = ()) -> List[PagePair]:
+    """Sequência de pares de páginas (a, b), em ordem, cobrindo todas as páginas dos dois PDFs.
+
+    `manual`: pares fixados pelo usuário; `hints`: pares sugeridos (ex.: marcadores de mesmo título).
+    """
     best: Dict[int, Tuple[int, int]] = {}
     for (pa, pb), n in match.votes.items():
         if pa not in best or n > best[pa][1] or (n == best[pa][1] and abs(pb - pa) < abs(best[pa][0] - pa)):
@@ -723,6 +729,14 @@ def align_pages(match: PairMatch, manual: Sequence[Tuple[int, int]] = ()) -> Lis
     candidates = [(pa, pb, float(n)) for pa, (pb, n) in best.items() if pa not in fixed_a and pb not in fixed_b]
     candidates += [(pa, pb, MANUAL_WEIGHT) for pa, pb in manual
                    if 0 <= pa < match.pages_a and 0 <= pb < match.pages_b]
+    fixed = {pa for pa, _, w in candidates if w >= HINT_WEIGHT} | fixed_a
+    fixed_b2 = {pb for _, pb, w in candidates if w >= HINT_WEIGHT} | fixed_b
+    hinted = [(pa, pb, HINT_WEIGHT) for pa, pb in hints
+              if 0 <= pa < match.pages_a and 0 <= pb < match.pages_b and pa not in fixed and pb not in fixed_b2]
+    if hinted:
+        taken_a, taken_b = {pa for pa, _, _ in hinted}, {pb for _, pb, _ in hinted}
+        candidates = [c for c in candidates if c[2] >= HINT_WEIGHT or (c[0] not in taken_a and c[1] not in taken_b)]
+        candidates += hinted
     matched = _increasing_subset(candidates)
 
     pairs: List[PagePair] = []
@@ -784,13 +798,17 @@ def _consistent(x: Anchor, y: Anchor) -> bool:
     return ((x[0], x[1]) < (y[0], y[1])) == ((x[2], x[3]) < (y[2], y[3])) and (x[0], x[1]) != (y[0], y[1])
 
 
-def combined_anchors(match: PairMatch, manual: Sequence[Anchor] = ()) -> List[Anchor]:
+def combined_anchors(match: PairMatch, manual: Sequence[Anchor] = (), hints: Sequence[Anchor] = ()) -> List[Anchor]:
     """Âncoras automáticas mais as definidas pelo usuário ("Alinhar este trecho com…", seleções).
 
     As automáticas que ficariam fora de ordem em relação a uma manual são descartadas.
+    `hints` (ex.: marcadores) ficam entre as duas: valem mais que as automáticas e
+    são descartadas se ficarem fora de ordem em relação a uma manual.
     """
-    keep = [a for a in match.anchors if all(_consistent(a, m) for m in manual)]
-    return sorted(set(keep) | set(manual))
+    hints = [h for h in hints if all(_consistent(h, m) for m in manual)]
+    forced = list(manual) + hints
+    keep = [a for a in match.anchors if all(_consistent(a, m) for m in forced)]
+    return sorted(set(keep) | set(forced))
 
 
 # trecho alinhado por seleção: início e fim no a, início e fim no b (cada ponto: página, y)

@@ -1175,4 +1175,42 @@ EN = {
         'Numeric tolerance (absolute)',
     'Tolerância numérica (relativa)':
         'Numeric tolerance (relative)',
+    '(página diferente da esperada: p. {page})':
+        '(page different from the expected one: p. {page})',
+    'Ao clicar num marcador, os outros PDFs vão ao marcador de mesmo título (ou parecido). Com o alinhamento por conteúdo, todos já acompanham.':
+        'When you click a bookmark, the other PDFs go to the bookmark with the same (or a similar) title. With align by content on, they all follow anyway.',
+    'Levar os outros PDFs ao marcador correspondente':
+        'Take the other PDFs to the matching bookmark',
+    'Listar no relatório as diferenças dos marcadores':
+        'List bookmark differences in the report',
+    'Mar&cadores (bookmarks)':
+        '&Bookmarks',
+    'Marcador: {title}':
+        'Bookmark: {title}',
+    'Marcadores':
+        'Bookmarks',
+    'Marcadores da referência que não existem neste PDF':
+        'Reference bookmarks that do not exist in this PDF',
+    'Mostrar os marcadores (sumário) de cada PDF e as diferenças (Ctrl+Shift+B)':
+        'Show the bookmarks (outline) of each PDF and their differences (Ctrl+Shift+B)',
+    'Nenhum PDF com marcadores.':
+        'No PDF has bookmarks.',
+    'Os capítulos com o mesmo título ficam lado a lado. Os ajustes feitos à mão têm prioridade.':
+        'Chapters with the same title are placed side by side. Manual adjustments take priority.',
+    'Sem marcadores':
+        'No bookmarks',
+    'Só em {name}: {n} marcador(es)':
+        'Only in {name}: {n} bookmark(s)',
+    'Usar os marcadores (bookmarks) de mesmo título como pontos de alinhamento':
+        'Use bookmarks with the same title as alignment points',
+    'fora do PDF':
+        'outside the PDF',
+    'novo':
+        'new',
+    'p. {page}':
+        'p. {page}',
+    'página diferente (esperada: p. {page})':
+        'different page (expected: p. {page})',
+    'renomeado':
+        'renamed',
 }

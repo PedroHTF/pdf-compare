@@ -51,6 +51,7 @@ class TextOptions:
     ignore_punctuation: bool = True     # pontuação nas pontas das palavras não conta ("prazo," = "prazo")
     ignore_number_format: bool = False  # "1.000,00" = "1000" = "1,000.00"
     mark_level: str = MARK_WORD         # caractere, palavra, frase ou parágrafo (MARK_LEVELS)
+    compare_bookmarks: bool = True      # o relatório lista as diferenças dos marcadores (bookmarks)
 
     def key(self) -> str:
         """Texto curto que identifica as opções (vazio = padrão, para manter o cache antigo)."""
