@@ -66,6 +66,7 @@ from app.services.compare_scope import (
     scoped_index,
 )
 from app.services.alignment import AlignmentEngine
+from app.services.bookmarks import Bookmark, bookmark_changes, bookmark_hints, pair_bookmarks, read_bookmarks
 from app.services.compare_profiles import ComparisonProfile, ProfileStore
 from app.services.tables import CELLS, TableOptions, WithoutTables
 from app.services.content_align import (
@@ -94,7 +95,15 @@ from app.services.export import Column, ExportError, export_comparison, export_c
 from app.services.indexer import IndexScheduler
 from app.services.navigation import NavigationController
 from app.services.search import SearchOptions, hit_snippet, search_index
-from app.services.text_diff import ADDED, CHANGED, REMOVED, DiffMark, count_by_kind, report_entries
+from app.services.text_diff import (
+    ADDED,
+    CHANGED,
+    REMOVED,
+    DiffMark,
+    ReportEntry,
+    count_by_kind,
+    report_entries,
+)
 from app.services.workspace import (
     SESSION_SUFFIX,
     SessionData,
@@ -108,6 +117,7 @@ from app.services.workspace import (
 )
 from app.ui.export_dialog import ANNOTATED, CURRENT_PAGES, SCOPE_ALL, SIDE_BY_SIDE, ExportChoice, ExportDialog
 from app.ui.mark_widgets import MarkStyleBar, kind_label, stamp_label
+from app.ui.bookmarks_panel import BookmarksPanel
 from app.ui.marks_panel import MarksPanel
 from app.ui.moved_dialog import MovedDialog
 from app.ui.pane import (
@@ -253,6 +263,7 @@ class MainWindow(QMainWindow):
         self._create_central()
         self._create_results_dock()
         self._create_marks_dock()
+        self._create_bookmarks_dock()
         self._create_status_bar()
         self._sync_zoom_combo()
         self._restore_ocr()
@@ -689,6 +700,93 @@ class MainWindow(QMainWindow):
         self.view_menu.addAction(self.act_mark_toolbar)
         self.mark_toolbar.addAction(self.act_marks_panel)
 
+    def _create_bookmarks_dock(self) -> None:
+        self._bookmarks: Dict[int, List[Bookmark]] = {}     # marcadores por PDF (uid)
+        self.bookmarks_panel = BookmarksPanel()
+        self.bookmarks_panel.bookmark_activated.connect(self.go_to_bookmark)
+        self.bookmarks_dock = QDockWidget(tr("Marcadores"), self)
+        self.bookmarks_dock.setObjectName("bookmarksDock")
+        self.bookmarks_dock.setWidget(self.bookmarks_panel)
+        self.bookmarks_dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.bookmarks_dock)
+        self.bookmarks_dock.setVisible(self._bool_setting("view/bookmarks_panel", False))
+        self.act_bookmarks_panel = self.bookmarks_dock.toggleViewAction()
+        self.act_bookmarks_panel.setText(tr("Mar&cadores (bookmarks)"))
+        self.act_bookmarks_panel.setShortcut(QKeySequence("Ctrl+Shift+B"))
+        self.act_bookmarks_panel.setToolTip(tr("Mostrar os marcadores (sumário) de cada PDF e as diferenças "
+                                               "(Ctrl+Shift+B)"))
+        self.addAction(self.act_bookmarks_panel)
+        self.view_menu.addAction(self.act_bookmarks_panel)
+
+    def bookmarks_of(self, index: int) -> List[Bookmark]:
+        session = self.sessions[index]
+        if session.uid not in self._bookmarks:
+            self._bookmarks[session.uid] = read_bookmarks(session.doc) if session.doc is not None else []
+        return self._bookmarks[session.uid]
+
+    def _bookmark_page_map(self, a: int, b: int) -> Optional[Dict[int, Optional[int]]]:
+        """Página de a -> página de b, pelo alinhamento por conteúdo (None se desligado)."""
+        if not self.nav.by_rows:
+            return None
+        return {row[a]: row[b] for row in self.nav.rows if row[a] is not None}
+
+    def _bookmark_changes(self, a: int, b: int):
+        return bookmark_changes(self.bookmarks_of(a), self.bookmarks_of(b), self._bookmark_page_map(a, b))
+
+    def _refresh_bookmarks_panel(self) -> None:
+        if not hasattr(self, "bookmarks_panel"):
+            return
+        if not self.sessions:
+            self.bookmarks_panel.set_documents([])
+            return
+        ref = self.reference_index()
+        docs = [(s.name, self.bookmarks_of(i), [] if i == ref else self._bookmark_changes(ref, i))
+                for i, s in enumerate(self.sessions)]
+        self.bookmarks_panel.set_documents(docs, self.sessions[ref].name, self.bookmarks_of(ref))
+
+    def go_to_bookmark(self, index: int, k: int) -> None:
+        """Clique num marcador: leva o PDF até a página dele (e os outros ao marcador correspondente)."""
+        if not (0 <= index < len(self.sessions)):
+            return
+        marks = self.bookmarks_of(index)
+        if not (0 <= k < len(marks)) or marks[k].page < 0:
+            return
+        self.nav.show_page(index, marks[k].page)
+        if self.bookmarks_panel.sync and not self.nav.by_rows:
+            for j in range(len(self.sessions)):
+                if j == index:
+                    continue
+                other = self.bookmarks_of(j)
+                target = next((y for x, y in pair_bookmarks(marks, other) if x == k and y is not None), None)
+                if target is not None and other[target].page >= 0:
+                    self.nav.show_page(j, other[target].page)
+        self._strip_position = None
+        self.refresh()
+
+    def _bookmark_report(self, a: int, b: int) -> List[ReportEntry]:
+        """Diferenças dos marcadores, como linhas do relatório."""
+        from app.services import bookmarks as bm
+
+        ma, mb = self.bookmarks_of(a), self.bookmarks_of(b)
+        out = []
+        for change in self._bookmark_changes(a, b):
+            x = ma[change.a] if change.a is not None else None
+            y = mb[change.b] if change.b is not None else None
+            text_a = tr("Marcador: {title}", title=x.title) if x else ""
+            text_b = tr("Marcador: {title}", title=y.title) if y else ""
+            if change.kind == bm.PAGE:
+                text_b += " " + tr("(página diferente da esperada: p. {page})", page=(change.expected_page or 0) + 1)
+            kind = {bm.ADDED: ADDED, bm.REMOVED: REMOVED}.get(change.kind, CHANGED)
+            out.append(ReportEntry(kind, x.page if x and x.page >= 0 else None, text_a,
+                                   y.page if y and y.page >= 0 else None, text_b))
+        return out
+
+    def _bookmark_hints(self, a: int, b: int):
+        """Âncoras e pares de páginas dos marcadores de mesmo título (se a opção estiver ligada)."""
+        if not self.alignment.options.use_bookmarks:
+            return [], []
+        return bookmark_hints(self.bookmarks_of(a), self.bookmarks_of(b))
+
     def _results_button(self):
         from PySide6.QtWidgets import QToolButton
 
@@ -877,6 +975,7 @@ class MainWindow(QMainWindow):
         self._update_ui_state()
 
     def _rebuild_grid(self) -> None:
+        self._refresh_bookmarks_panel()
         while self.grid.count():
             item = self.grid.takeAt(0)
             if item.widget() is not None:
@@ -2628,6 +2727,10 @@ class MainWindow(QMainWindow):
 
     def update_alignment(self, announce: bool = False) -> None:
         """Liga, desliga ou recalcula o alinhamento por conteúdo (páginas lado a lado)."""
+        self._update_alignment(announce)
+        self._refresh_bookmarks_panel()
+
+    def _update_alignment(self, announce: bool = False) -> None:
         primary = self.reference_index()
         if not self.act_content_align.isChecked() or len(self.sessions) < 2:
             self._set_moved([])
@@ -2645,7 +2748,8 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(tr("Alinhando por conteúdo… aguardando a leitura dos PDFs."), 4000)
                 return   # tenta de novo quando a leitura terminar
             pairs[j] = (match, key)
-        result = self.alignment.align([s.page_count for s in self.sessions], primary, pairs)
+        hints = {j: self._bookmark_hints(primary, j)[1] for j in pairs}
+        result = self.alignment.align([s.page_count for s in self.sessions], primary, pairs, hints)
         rows, moved = result.rows, result.moved
         self._set_moved(moved)
         if rows != self.nav.rows:
@@ -2741,7 +2845,7 @@ class MainWindow(QMainWindow):
                 match = self._pair_match(primary, j)
                 if match is not None and gap_key:
                     forced[j] = self.align_store.forced_anchors(gap_key)
-                    anchors[j] = combined_anchors(match, forced[j])
+                    anchors[j] = combined_anchors(match, forced[j], self._bookmark_hints(primary, j)[0])
         heights = [self._page_heights(i) for i in range(len(self.sessions))]
         self._layouts = compute_layouts(heights, scales, primary, anchors, manual, aligned, forced)
         self._layouts_key = key
@@ -3227,9 +3331,11 @@ class MainWindow(QMainWindow):
         pairs = []
         for a, b in self.comparison_pairs():
             ia, ib = self.compare_index(a), self.compare_index(b)
-            pairs.append(PairReport(self.sessions[a].name, self.sessions[b].name,
-                                    report_entries(ia, ib, sync=self._sync_points().get((a, b)),
-                                                   text=self.compare.text, tables=self._report_tables())))
+            entries = report_entries(ia, ib, sync=self._sync_points().get((a, b)),
+                                     text=self.compare.text, tables=self._report_tables())
+            if self.compare.text.compare_bookmarks:
+                entries += self._bookmark_report(a, b)
+            pairs.append(PairReport(self.sessions[a].name, self.sessions[b].name, entries))
         if self.chain_mode:
             mode = tr("Em cadeia (cada PDF com o anterior)")
         else:
@@ -3545,6 +3651,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue("view/results_panel", self.results_dock.isVisible())
         self.settings.setValue("view/marks_panel", self.marks_dock.isVisible())
+        self.settings.setValue("view/bookmarks_panel", self.bookmarks_dock.isVisible())
         self._update_executor.shutdown(wait=False, cancel_futures=True)
         self.settings.setValue("view/mark_toolbar", self.mark_toolbar.isVisible())
         self._save_view_settings()

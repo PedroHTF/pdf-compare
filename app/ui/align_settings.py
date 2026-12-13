@@ -202,9 +202,14 @@ class AlignSettingsTab(QScrollArea):
         self.list_check = QCheckBox(tr("Itens de lista (a), 1., •)"))
         self.sentence_check = QCheckBox(tr("Recuo, linha curta e item só separam depois de um fim de frase"))
         self.join_pages_check = QCheckBox(tr("Juntar o parágrafo cortado pela quebra de página"))
+        self.bookmarks_check = QCheckBox(tr("Usar os marcadores (bookmarks) de mesmo título como pontos de "
+                                            "alinhamento"))
+        self.bookmarks_check.setToolTip(tr("Os capítulos com o mesmo título ficam lado a lado. Os ajustes feitos "
+                                           "à mão têm prioridade."))
         for check in (self.spacing_check, self.indent_check, self.short_line_check, self.list_check,
                       self.sentence_check, self.join_pages_check):
             form.addRow(check)
+        form.addRow(self.bookmarks_check)
         self.max_lines_spin = QSpinBox()
         self.max_lines_spin.setRange(1, 1000)
         self.max_lines_spin.setSuffix(tr(" linhas"))
@@ -232,6 +237,8 @@ class AlignSettingsTab(QScrollArea):
         for check in (self.case_check, self.accents_check, self.punctuation_check, self.numbers_check):
             form.addRow(check)
         form.addRow(_muted(tr("A palavra hifenizada no fim da linha sempre é juntada.")))
+        self.report_bookmarks_check = QCheckBox(tr("Listar no relatório as diferenças dos marcadores"))
+        form.addRow(self.report_bookmarks_check)
         return box
 
     def _tables_group(self) -> QGroupBox:
@@ -289,7 +296,8 @@ class AlignSettingsTab(QScrollArea):
                 self.tolerance_pct_spin, self.unit_combo, self.mark_combo, self.similarity_spin, self.gap_spin, self.short_spin, self.split_merge_check,
                 self.detect_moves_check, self.min_moved_spin, self.repeats_spin, self.spacing_check,
                 self.indent_check, self.short_line_check, self.list_check, self.sentence_check,
-                self.join_pages_check, self.max_lines_spin, self.case_check, self.accents_check,
+                self.join_pages_check, self.bookmarks_check, self.report_bookmarks_check, self.max_lines_spin,
+                self.case_check, self.accents_check,
                 self.punctuation_check, self.numbers_check, self.candidates_spin, self.gap_cells_spin,
                 self.leftover_spin]
 
@@ -361,6 +369,8 @@ class AlignSettingsTab(QScrollArea):
             self.list_check.setChecked(a.split_list_items)
             self.sentence_check.setChecked(a.require_sentence_end)
             self.join_pages_check.setChecked(a.join_pages)
+            self.bookmarks_check.setChecked(a.use_bookmarks)
+            self.report_bookmarks_check.setChecked(t.compare_bookmarks)
             self.max_lines_spin.setValue(a.max_paragraph_lines)
             self.case_check.setChecked(not t.case_sensitive)
             self.accents_check.setChecked(t.ignore_accents)
@@ -388,6 +398,7 @@ class AlignSettingsTab(QScrollArea):
             split_spacing=self.spacing_check.isChecked(), split_indent=self.indent_check.isChecked(),
             split_short_line=self.short_line_check.isChecked(), split_list_items=self.list_check.isChecked(),
             require_sentence_end=self.sentence_check.isChecked(), join_pages=self.join_pages_check.isChecked(),
+            use_bookmarks=self.bookmarks_check.isChecked(),
             max_paragraph_lines=self.max_lines_spin.value(), candidates=self.candidates_spin.value(),
             gap_cells=self.gap_cells_spin.value(), max_leftover_cells=self.leftover_spin.value(),
             threshold=DEFAULT_OPTIONS.threshold, unit=self.unit_combo.currentData(),
@@ -396,7 +407,8 @@ class AlignSettingsTab(QScrollArea):
                            ignore_accents=self.accents_check.isChecked(),
                            ignore_punctuation=self.punctuation_check.isChecked(),
                            ignore_number_format=self.numbers_check.isChecked(),
-                           mark_level=self.mark_combo.currentData())
+                           mark_level=self.mark_combo.currentData(),
+                           compare_bookmarks=self.report_bookmarks_check.isChecked())
         tables = TableOptions(self.table_mode_combo.currentData(), self.table_rows_combo.currentData(),
                               self.numbers_only_check.isChecked(), self.tolerance_spin.value(),
                               self.tolerance_pct_spin.value())
