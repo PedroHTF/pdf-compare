@@ -22,7 +22,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from app.services.diff_batches import Batch, DiffCache, Pair, pair_key, plan_batches
-from app.services.text_diff import DiffMark, SyncPoint, diff_pair, merge_results
+from app.services.tables import TableOptions
+from app.services.text_diff import DEFAULT_TEXT, DiffMark, SyncPoint, TextOptions, diff_pair, merge_results
 from app.services.text_index import DocumentIndex
 
 
@@ -47,6 +48,8 @@ class BatchRunner(QObject):
         self._indexes: List[DocumentIndex] = []
         self._fingerprints: List[str] = []
         self._options = ""
+        self._text = DEFAULT_TEXT
+        self._tables: Optional[TableOptions] = None
         self._sync: Dict[Tuple[int, int], List[SyncPoint]] = {}   # pontos alinhados à mão, por par
         self.pairs: List[Tuple[int, int]] = []           # (base, comparado) de cada comparação
         self._results: Dict[int, Dict[int, Pair]] = {}   # lote -> {par: resultado}
@@ -67,17 +70,22 @@ class BatchRunner(QObject):
     def configure(self, indexes: Sequence[DocumentIndex], fingerprints: Sequence[str], offsets: Sequence[int],
                   batch_size: int, options: str = "", pairs: Optional[Sequence[Tuple[int, int]]] = None,
                   primary: int = 0, batches: Optional[Sequence[Batch]] = None,
-                  sync: Optional[Dict[Tuple[int, int], Sequence[SyncPoint]]] = None) -> None:
+                  sync: Optional[Dict[Tuple[int, int], Sequence[SyncPoint]]] = None,
+                  text: TextOptions = DEFAULT_TEXT, tables: Optional[TableOptions] = None) -> None:
         """Novo plano de lotes. Descarta resultados e pedidos anteriores.
 
         `pairs`: comparações (base, comparado); padrão: o PDF 0 com cada um dos outros.
         `batches`: plano pronto (ex.: do alinhamento por conteúdo); senão, usa `offsets`.
         `sync`: pontos alinhados pelo usuário em cada par (a comparação segue esse alinhamento).
+        `text`: o que conta como diferença (entra também na chave do cache).
         """
         self.reset()
         self._indexes = list(indexes)
         self._fingerprints = list(fingerprints)
-        self._options = options
+        self._text = text
+        self._tables = tables if tables is not None and tables.key() else None
+        extra = [k for k in (text.key(), tables.key() if tables is not None else "") if k]
+        self._options = ":".join([options] + extra) if extra else options
         self._sync = {pair: sorted(points) for pair, points in (sync or {}).items() if points}
         self.pairs = list(pairs) if pairs is not None else [(0, i) for i in range(1, len(indexes))]
         counts = [i.page_count for i in self._indexes]
@@ -233,7 +241,8 @@ class BatchRunner(QObject):
         self._running = job
         self._future = self._executor.submit(diff_pair, self._indexes[a], self._indexes[other],
                                              ref_pages=b.ranges[a], other_pages=b.ranges[other],
-                                             sync=self._sync.get((a, other)))
+                                             sync=self._sync.get((a, other)), text=self._text,
+                                             tables=self._tables)
         self._future.generation = self._generation   # type: ignore[attr-defined]
 
     def _collect(self) -> None:

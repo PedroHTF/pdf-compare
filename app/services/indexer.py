@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from app.model.session import DocumentSession
 from app.services import ocr
+from app.services.tables import detect_tables
 from app.services.text_index import DocumentIndex, extract_tokens
 
 
@@ -40,6 +41,7 @@ class IndexScheduler(QObject):
         self.ocr_language = ocr.DEFAULT_LANGUAGE
         self._tessdata: Optional[str] = None
         self.ocr_pages: Dict[int, int] = {}   # uid -> páginas reconhecidas por OCR
+        self.detect_tables = False            # também procura tabelas em cada página (modo célula a célula)
 
     def set_ocr(self, enabled: bool, language: str = ocr.DEFAULT_LANGUAGE, tessdata: Optional[str] = None) -> None:
         self.ocr_enabled = enabled
@@ -57,6 +59,8 @@ class IndexScheduler(QObject):
         if session in self._queue:
             self.remove(session)
         self._indexes[session.uid] = DocumentIndex(session.page_count)
+        if self.detect_tables:
+            self._indexes[session.uid].tables = []
         self.ocr_pages[session.uid] = 0
         self._queue.append(session)
         self._total += session.page_count
@@ -95,6 +99,8 @@ class IndexScheduler(QObject):
                 tokens = []
             if not tokens and self.ocr_enabled:
                 tokens = self._ocr(session, page)
+            if index.tables is not None:
+                index.tables.append(detect_tables(page, len(index.pages)))
             index.add_page(tokens)
             self._done += 1
             if index.complete:

@@ -104,7 +104,8 @@ def _quantile(values: Sequence[float], q: float, default: float) -> float:
     return ordered[min(int(len(ordered) * q), len(ordered) - 1)] if ordered else default
 
 
-def paragraphs(lines: Sequence[Line], max_lines: int = MAX_PARAGRAPH_LINES) -> List[Paragraph]:
+def paragraphs(lines: Sequence[Line], max_lines: Optional[int] = None,
+               options: Optional["AlignOptions"] = None) -> List[Paragraph]:
     """Divide as linhas em parágrafos.
 
     Começa um parágrafo novo quando o espaço até a linha anterior é bem maior
@@ -112,9 +113,14 @@ def paragraphs(lines: Sequence[Line], max_lines: int = MAX_PARAGRAPH_LINES) -> L
     quando a linha anterior termina uma frase e esta tem recuo, é item de lista
     ou a anterior ficou curta (última linha de um parágrafo justificado). Na
     troca de página, o parágrafo continua se a linha anterior não terminou uma frase.
+
+    Cada sinal pode ser desligado em `options` (Configurações › Alinhamento).
     """
     if not lines:
         return []
+    o = options or DEFAULT_OPTIONS
+    if max_lines is None:
+        max_lines = o.max_paragraph_lines
     height = _quantile([l.bottom - l.y for l in lines if l.bottom > l.y], 0.5, 10.0)
     gaps = [max(b.y - a.bottom, 0.0) for a, b in zip(lines, lines[1:]) if a.page == b.page and b.y >= a.y]
     limit = max(0.5 * height, _quantile(gaps, 0.25, 0.0) + 0.35 * height)
@@ -137,13 +143,16 @@ def paragraphs(lines: Sequence[Line], max_lines: int = MAX_PARAGRAPH_LINES) -> L
             # continua na página seguinte: frase sem fim e (minúscula, ou página cheia até a última linha)
             continues = cur.text[:1].islower() or (per_page[prev.page] >= 5 and full(prev)
                                                     and not _LIST_ITEM.match(cur.text))
-            new = ended or not continues
-        elif cur.y < prev.y - 0.5 * height or cur.y - prev.bottom > limit:
+            new = ended or not continues or not o.join_pages
+        elif cur.y < prev.y - 0.5 * height:              # o texto "sobe": outra coluna
+            new = True
+        elif o.split_spacing and cur.y - prev.bottom > limit:
             new = True
         else:
-            short = not full(prev)
-            indent = cur.left > prev.left + 0.8 * height
-            new = ended and (short or indent or bool(_LIST_ITEM.match(cur.text)))
+            short = o.split_short_line and not full(prev)
+            indent = o.split_indent and cur.left > prev.left + 0.8 * height
+            item = o.split_list_items and bool(_LIST_ITEM.match(cur.text))
+            new = (ended or not o.require_sentence_end) and (short or indent or item)
         if new or k - starts[-1] >= max_lines:
             starts.append(k)
     out = []
@@ -163,6 +172,13 @@ GAP_CELLS = 1_600               # trechos maiores entre parágrafos pareados: co
 MAX_LEFTOVER_CELLS = 40_000     # páginas que sobraram (a x b) acima disso: pareadas só pela ordem
 MIN_THRESHOLD = 0.3
 
+# unidade do alinhamento: o que é comparado com o quê
+UNIT_PAGE = "page"              # páginas inteiras, pela semelhança das palavras
+UNIT_PARAGRAPH = "paragraph"    # parágrafos (padrão)
+UNIT_SENTENCE = "sentence"      # frases
+UNIT_LINE = "line"              # linhas
+UNITS = (UNIT_PAGE, UNIT_PARAGRAPH, UNIT_SENTENCE, UNIT_LINE)
+
 
 @dataclass(frozen=True)
 class AlignOptions:
@@ -173,6 +189,7 @@ class AlignOptions:
     """
 
     threshold: float = DEFAULT_THRESHOLD        # nota mínima (0..1) para dois parágrafos serem o mesmo
+    unit: str = UNIT_PARAGRAPH                  # página, parágrafo, frase ou linha (UNITS)
     gap_factor: float = GAP_FACTOR              # fração da nota usada entre parágrafos já pareados
     short_words: int = SHORT_WORDS              # abaixo disso (títulos) só casa se for igual
     min_moved_words: int = MIN_MOVED_WORDS      # tamanho mínimo de um parágrafo movido
@@ -181,12 +198,24 @@ class AlignOptions:
     candidates: int = CANDIDATES
     gap_cells: int = GAP_CELLS
     max_leftover_cells: int = MAX_LEFTOVER_CELLS
+    # funções que podem ser desligadas
+    allow_split_merge: bool = True              # parágrafo dividido em dois / dois juntados em um (1:2, 2:1)
+    detect_moves: bool = True                   # marcar parágrafos que mudaram de lugar
+    # sinais usados para separar parágrafos
+    split_spacing: bool = True                  # espaço entre linhas maior que o normal
+    split_indent: bool = True                   # recuo na primeira linha
+    split_short_line: bool = True               # linha anterior curta (fim de parágrafo justificado)
+    split_list_items: bool = True               # item de lista (a), 1., •…)
+    require_sentence_end: bool = True           # recuo/linha curta/item só separam depois de um fim de frase
+    join_pages: bool = True                     # juntar o parágrafo cortado pela quebra de página
+    use_bookmarks: bool = False                 # marcadores de mesmo título viram pontos de alinhamento
 
     def normalized(self) -> "AlignOptions":
         """Valores dentro dos limites aceitos (configurações antigas ou editadas à mão)."""
         return replace(
             self,
             threshold=min(max(float(self.threshold), MIN_THRESHOLD), 1.0),
+            unit=self.unit if self.unit in UNITS else UNIT_PARAGRAPH,
             gap_factor=min(max(float(self.gap_factor), 0.0), 1.0),
             short_words=max(int(self.short_words), 1),
             min_moved_words=max(int(self.min_moved_words), 1),
@@ -195,6 +224,7 @@ class AlignOptions:
             candidates=max(int(self.candidates), 1),
             gap_cells=max(int(self.gap_cells), 1),
             max_leftover_cells=max(int(self.max_leftover_cells), 1),
+            **{name: bool(getattr(self, name)) for name in BOOL_OPTIONS},
         )
 
     def key(self) -> str:
@@ -204,6 +234,8 @@ class AlignOptions:
 
 
 DEFAULT_OPTIONS = AlignOptions()
+BOOL_OPTIONS = ("allow_split_merge", "detect_moves", "split_spacing", "split_indent", "split_short_line",
+                "split_list_items", "require_sentence_end", "join_pages", "use_bookmarks")
 
 
 def similarity(a: Sequence[str], b: Sequence[str]) -> float:
@@ -275,12 +307,48 @@ def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: flo
 Span = Tuple[int, int, int, int]   # parágrafos [i0, i1) do a pareados com [j0, j1) do b
 
 
+def sentences(lines: Sequence[Line], options: Optional[AlignOptions] = None) -> List[Paragraph]:
+    """Divide cada parágrafo em frases (fim de frase em qualquer ponto da linha).
+
+    Uma frase vai da linha onde começa até a linha onde termina; duas frases
+    na mesma linha compartilham essa linha.
+    """
+    out: List[Paragraph] = []
+    for p in paragraphs(lines, options=options):
+        words: List[str] = []
+        first = p.first
+        for k in range(p.first, p.last):
+            keys, raws = lines[k].key.split(), lines[k].text.split()
+            if len(keys) != len(raws):          # não dá para saber onde a frase termina: linha inteira
+                raws = [""] * (len(keys) - 1) + [lines[k].text]
+            for key, raw in zip(keys, raws):
+                if not words:
+                    first = k
+                words.append(key)
+                if _SENTENCE_END.search(raw):
+                    out.append(Paragraph(first, k + 1, tuple(words)))
+                    words = []
+        if words:
+            out.append(Paragraph(first, p.last, tuple(words)))
+    return out
+
+
+def units(lines: Sequence[Line], options: Optional[AlignOptions] = None) -> List[Paragraph]:
+    """Unidades do alinhamento (parágrafos, frases ou linhas; ver `AlignOptions.unit`)."""
+    o = options or DEFAULT_OPTIONS
+    if o.unit == UNIT_LINE:
+        return [Paragraph(k, k + 1, tuple(line.key.split())) for k, line in enumerate(lines)]
+    if o.unit == UNIT_SENTENCE:
+        return sentences(lines, o)
+    return paragraphs(lines, options=o)
+
+
 def _words_of(ps: Sequence[Paragraph], start: int, end: int) -> Tuple[str, ...]:
     return tuple(w for p in ps[start:end] for w in p.words)
 
 
 def _gap_spans(pa, pb, i0: int, i1: int, j0: int, j1: int, low: float,
-               max_cells: int = GAP_CELLS) -> Optional[List[Span]]:
+               max_cells: int = GAP_CELLS, split_merge: bool = True) -> Optional[List[Span]]:
     """Pareia em ordem os parágrafos que sobraram entre dois pares (1:1, 1:2 ou 2:1).
 
     Devolve None se o trecho for grande demais (aí a comparação é feita por linhas).
@@ -305,7 +373,7 @@ def _gap_spans(pa, pb, i0: int, i1: int, j0: int, j1: int, low: float,
             memo[key] = value
         return memo[key]
 
-    moves = ((1, 1), (1, 2), (2, 1))
+    moves = ((1, 1), (1, 2), (2, 1)) if split_merge else ((1, 1),)
     best = [[0.0] * (m + 2) for _ in range(n + 2)]
     for i in range(n - 1, -1, -1):
         for j in range(m - 1, -1, -1):
@@ -458,7 +526,9 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] =
     options = options.normalized()
     threshold = options.threshold
     la, lb = document_lines(a), document_lines(b)
-    pa, pb = paragraphs(la, options.max_paragraph_lines), paragraphs(lb, options.max_paragraph_lines)
+    if options.unit == UNIT_PAGE:
+        return _match_pages(a, b, la, lb, options)
+    pa, pb = units(la, options), units(lb, options)
     candidates = _candidates(pa, pb, threshold, options)
     weights = [(i, j, score * (len(pa[i].words) + len(pb[j].words)) / 2) for i, j, score in candidates]
     chain = _increasing_subset(weights)
@@ -467,7 +537,8 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] =
     by_lines: List[Span] = []      # trechos grandes demais: comparados linha a linha
     last_i = last_j = 0
     for i, j in chain + [(len(pa), len(pb))]:
-        gap = _gap_spans(pa, pb, last_i, i, last_j, j, threshold * options.gap_factor, options.gap_cells)
+        gap = _gap_spans(pa, pb, last_i, i, last_j, j, threshold * options.gap_factor,
+                         options.gap_cells, options.allow_split_merge)
         if gap is None:
             by_lines.append((last_i, i, last_j, j))
         else:
@@ -479,7 +550,8 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] =
     taken_a = {k for s in spans for k in range(s[0], s[1])} | {k for s in by_lines for k in range(s[0], s[1])}
     taken_b = {k for s in spans for k in range(s[2], s[3])} | {k for s in by_lines for k in range(s[2], s[3])}
     free_a, free_b = set(range(len(pa))) - taken_a, set(range(len(pb))) - taken_b
-    spans = _absorb(spans, pa, pb, free_a, free_b)
+    if options.allow_split_merge:
+        spans = _absorb(spans, pa, pb, free_a, free_b)
 
     anchors: Set[Anchor] = set()
     votes: Dict[Tuple[int, int], int] = {}
@@ -488,10 +560,26 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] =
     for i0, i1, j0, j1 in by_lines:
         _link_lines(la, lb, *_span_lines(pa, i0, i1), *_span_lines(pb, j0, j1), False, anchors, votes)
 
-    moves = _find_moves(candidates, la, lb, pa, pb, spans, free_a, free_b, options.min_moved_words)
+    moves = _find_moves(candidates, la, lb, pa, pb, spans, free_a, free_b, options.min_moved_words) \
+        if options.detect_moves else []
     return PairMatch(a.page_count, b.page_count, sorted(anchors), votes,
                      _page_words(la, a.page_count), _page_words(lb, b.page_count), moves,
                      sum(i1 - i0 for i0, i1, _, _ in spans), options)
+
+
+def _match_pages(a: DocumentIndex, b: DocumentIndex, la: Sequence[Line], lb: Sequence[Line],
+                 options: AlignOptions) -> PairMatch:
+    """Unidade "página": pareia as páginas inteiras, em ordem, pela semelhança das palavras."""
+    match = PairMatch(a.page_count, b.page_count, [], {}, _page_words(la, a.page_count),
+                      _page_words(lb, b.page_count), [], 0, options)
+    anchors = []
+    for pa, pb in _pair_leftovers(match, list(range(a.page_count)), list(range(b.page_count))):
+        if pa is not None and pb is not None:
+            match.votes[(pa, pb)] = 1
+            anchors.append((pa, 0.0, pb, 0.0))      # topo das páginas pareadas lado a lado
+    match.anchors = sorted(anchors)
+    match.paired = len(anchors)
+    return match
 
 
 def _find_moves(candidates, la, lb, pa, pb, spans: Sequence[Span], free_a: Set[int], free_b: Set[int],
@@ -623,10 +711,15 @@ def _increasing_subset(candidates: Sequence[Tuple[int, int, float]]) -> List[Tup
 
 
 MANUAL_WEIGHT = 1e9
+HINT_WEIGHT = 1e6     # pares sugeridos (marcadores): valem mais que os votos e menos que os do usuário
 
 
-def align_pages(match: PairMatch, manual: Sequence[Tuple[int, int]] = ()) -> List[PagePair]:
-    """Sequência de pares de páginas (a, b), em ordem, cobrindo todas as páginas dos dois PDFs."""
+def align_pages(match: PairMatch, manual: Sequence[Tuple[int, int]] = (),
+                hints: Sequence[Tuple[int, int]] = ()) -> List[PagePair]:
+    """Sequência de pares de páginas (a, b), em ordem, cobrindo todas as páginas dos dois PDFs.
+
+    `manual`: pares fixados pelo usuário; `hints`: pares sugeridos (ex.: marcadores de mesmo título).
+    """
     best: Dict[int, Tuple[int, int]] = {}
     for (pa, pb), n in match.votes.items():
         if pa not in best or n > best[pa][1] or (n == best[pa][1] and abs(pb - pa) < abs(best[pa][0] - pa)):
@@ -636,6 +729,14 @@ def align_pages(match: PairMatch, manual: Sequence[Tuple[int, int]] = ()) -> Lis
     candidates = [(pa, pb, float(n)) for pa, (pb, n) in best.items() if pa not in fixed_a and pb not in fixed_b]
     candidates += [(pa, pb, MANUAL_WEIGHT) for pa, pb in manual
                    if 0 <= pa < match.pages_a and 0 <= pb < match.pages_b]
+    fixed = {pa for pa, _, w in candidates if w >= HINT_WEIGHT} | fixed_a
+    fixed_b2 = {pb for _, pb, w in candidates if w >= HINT_WEIGHT} | fixed_b
+    hinted = [(pa, pb, HINT_WEIGHT) for pa, pb in hints
+              if 0 <= pa < match.pages_a and 0 <= pb < match.pages_b and pa not in fixed and pb not in fixed_b2]
+    if hinted:
+        taken_a, taken_b = {pa for pa, _, _ in hinted}, {pb for _, pb, _ in hinted}
+        candidates = [c for c in candidates if c[2] >= HINT_WEIGHT or (c[0] not in taken_a and c[1] not in taken_b)]
+        candidates += hinted
     matched = _increasing_subset(candidates)
 
     pairs: List[PagePair] = []
@@ -697,13 +798,17 @@ def _consistent(x: Anchor, y: Anchor) -> bool:
     return ((x[0], x[1]) < (y[0], y[1])) == ((x[2], x[3]) < (y[2], y[3])) and (x[0], x[1]) != (y[0], y[1])
 
 
-def combined_anchors(match: PairMatch, manual: Sequence[Anchor] = ()) -> List[Anchor]:
+def combined_anchors(match: PairMatch, manual: Sequence[Anchor] = (), hints: Sequence[Anchor] = ()) -> List[Anchor]:
     """Âncoras automáticas mais as definidas pelo usuário ("Alinhar este trecho com…", seleções).
 
     As automáticas que ficariam fora de ordem em relação a uma manual são descartadas.
+    `hints` (ex.: marcadores) ficam entre as duas: valem mais que as automáticas e
+    são descartadas se ficarem fora de ordem em relação a uma manual.
     """
-    keep = [a for a in match.anchors if all(_consistent(a, m) for m in manual)]
-    return sorted(set(keep) | set(manual))
+    hints = [h for h in hints if all(_consistent(h, m) for m in manual)]
+    forced = list(manual) + hints
+    keep = [a for a in match.anchors if all(_consistent(a, m) for m in forced)]
+    return sorted(set(keep) | set(forced))
 
 
 # trecho alinhado por seleção: início e fim no a, início e fim no b (cada ponto: página, y)

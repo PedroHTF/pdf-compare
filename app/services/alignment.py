@@ -90,16 +90,18 @@ class AlignmentEngine:
 
     # --- todos os PDFs ------------------------------------------------------------------
     def align(self, page_counts: Sequence[int], primary: int,
-              pairs: Dict[int, Tuple[PairMatch, str]]) -> Alignment:
+              pairs: Dict[int, Tuple[PairMatch, str]],
+              hints: Optional[Dict[int, Sequence[Tuple[int, int]]]] = None) -> Alignment:
         """Linhas da visualização e parágrafos movidos.
 
         `pairs[j]`: (comparação da referência com o PDF j, chave dos ajustes
-        manuais desse par no `store`).
+        manuais desse par no `store`). `hints[j]`: pares de páginas sugeridos
+        (marcadores), com prioridade menor que os do usuário.
         """
         page_pairs = {}
         moved: List[Tuple[int, Move]] = []
         for j, (match, key) in sorted(pairs.items()):
-            page_pairs[j] = align_pages(match, self.store.manual_pages(key))
+            page_pairs[j] = align_pages(match, self.store.manual_pages(key), (hints or {}).get(j, ()))
             moved += [(j, move) for move in match.moves]
         return Alignment(build_rows(page_counts, primary, page_pairs), moved)
 

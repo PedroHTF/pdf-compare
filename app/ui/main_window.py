@@ -66,6 +66,9 @@ from app.services.compare_scope import (
     scoped_index,
 )
 from app.services.alignment import AlignmentEngine
+from app.services.bookmarks import Bookmark, bookmark_changes, bookmark_hints, pair_bookmarks, read_bookmarks
+from app.services.compare_profiles import ComparisonProfile, ProfileStore
+from app.services.tables import CELLS, TableOptions, WithoutTables
 from app.services.content_align import (
     AlignmentStore,
     Move,
@@ -92,7 +95,15 @@ from app.services.export import Column, ExportError, export_comparison, export_c
 from app.services.indexer import IndexScheduler
 from app.services.navigation import NavigationController
 from app.services.search import SearchOptions, hit_snippet, search_index
-from app.services.text_diff import ADDED, CHANGED, REMOVED, DiffMark, count_by_kind, report_entries
+from app.services.text_diff import (
+    ADDED,
+    CHANGED,
+    REMOVED,
+    DiffMark,
+    ReportEntry,
+    count_by_kind,
+    report_entries,
+)
 from app.services.workspace import (
     SESSION_SUFFIX,
     SessionData,
@@ -106,6 +117,7 @@ from app.services.workspace import (
 )
 from app.ui.export_dialog import ANNOTATED, CURRENT_PAGES, SCOPE_ALL, SIDE_BY_SIDE, ExportChoice, ExportDialog
 from app.ui.mark_widgets import MarkStyleBar, kind_label, stamp_label
+from app.ui.bookmarks_panel import BookmarksPanel
 from app.ui.marks_panel import MarksPanel
 from app.ui.moved_dialog import MovedDialog
 from app.ui.pane import (
@@ -182,6 +194,7 @@ class MainWindow(QMainWindow):
         self._annot_keys: Dict[int, Optional[str]] = {}
         self.tool = TOOL_NONE
         self.prefs = Preferences(self.settings)
+        self.profiles = ProfileStore(self.settings)   # perfis de comparação salvos pelo usuário
         set_diff_colors(self.prefs.diff_colors())
         self.mark_style: MarkStyle = self.prefs.mark_style()
         self.stamp = stamp_label(am.STAMPS[0])
@@ -229,6 +242,7 @@ class MainWindow(QMainWindow):
         self.panes: List[PdfPane] = []
         self.nav = NavigationController()
         self.indexer = IndexScheduler(self)
+        self.indexer.detect_tables = self.compare.tables.separates
         self.indexer.progress.connect(self._on_index_progress)
         self.indexer.document_indexed.connect(self._on_document_indexed)
         self.indexer.ocr_failed.connect(self._on_ocr_failed)
@@ -249,6 +263,7 @@ class MainWindow(QMainWindow):
         self._create_central()
         self._create_results_dock()
         self._create_marks_dock()
+        self._create_bookmarks_dock()
         self._create_status_bar()
         self._sync_zoom_combo()
         self._restore_ocr()
@@ -296,6 +311,9 @@ class MainWindow(QMainWindow):
         self.act_report = self._action(tr("&Relatório de diferenças…"), self.export_report, ["Ctrl+Shift+R"],
                                        tr("Salvar a lista de mudanças entre os PDFs (página, texto antes e depois) "
                                           "em PDF, HTML ou CSV"))
+        self.act_edit_pages = self._action(tr("Editar &páginas…"), self.open_page_editor, ["Ctrl+Shift+E"],
+                                           tr("Extrair, excluir, girar, reordenar, inserir, separar ou juntar "
+                                              "páginas, em um PDF ou em todos os alinhados (gera arquivos novos)"))
         self.act_close_all = self._action(tr("&Fechar todos"), self.close_all, ["Ctrl+Shift+W"],
                                           tr("Fechar todos os PDFs"), S.SP_DialogCloseButton)
         self.act_quit = self._action(tr("Sai&r"), self.close, ["Ctrl+Q"], tr("Sair do programa"))
@@ -461,6 +479,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.act_export)
         m.addAction(self.act_report)
+        m.addAction(self.act_edit_pages)
         m.addSeparator()
         m.addAction(self.act_close_all)
         m.addSeparator()
@@ -685,6 +704,93 @@ class MainWindow(QMainWindow):
         self.view_menu.addAction(self.act_mark_toolbar)
         self.mark_toolbar.addAction(self.act_marks_panel)
 
+    def _create_bookmarks_dock(self) -> None:
+        self._bookmarks: Dict[int, List[Bookmark]] = {}     # marcadores por PDF (uid)
+        self.bookmarks_panel = BookmarksPanel()
+        self.bookmarks_panel.bookmark_activated.connect(self.go_to_bookmark)
+        self.bookmarks_dock = QDockWidget(tr("Marcadores"), self)
+        self.bookmarks_dock.setObjectName("bookmarksDock")
+        self.bookmarks_dock.setWidget(self.bookmarks_panel)
+        self.bookmarks_dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.bookmarks_dock)
+        self.bookmarks_dock.setVisible(self._bool_setting("view/bookmarks_panel", False))
+        self.act_bookmarks_panel = self.bookmarks_dock.toggleViewAction()
+        self.act_bookmarks_panel.setText(tr("Mar&cadores (bookmarks)"))
+        self.act_bookmarks_panel.setShortcut(QKeySequence("Ctrl+Shift+B"))
+        self.act_bookmarks_panel.setToolTip(tr("Mostrar os marcadores (sumário) de cada PDF e as diferenças "
+                                               "(Ctrl+Shift+B)"))
+        self.addAction(self.act_bookmarks_panel)
+        self.view_menu.addAction(self.act_bookmarks_panel)
+
+    def bookmarks_of(self, index: int) -> List[Bookmark]:
+        session = self.sessions[index]
+        if session.uid not in self._bookmarks:
+            self._bookmarks[session.uid] = read_bookmarks(session.doc) if session.doc is not None else []
+        return self._bookmarks[session.uid]
+
+    def _bookmark_page_map(self, a: int, b: int) -> Optional[Dict[int, Optional[int]]]:
+        """Página de a -> página de b, pelo alinhamento por conteúdo (None se desligado)."""
+        if not self.nav.by_rows:
+            return None
+        return {row[a]: row[b] for row in self.nav.rows if row[a] is not None}
+
+    def _bookmark_changes(self, a: int, b: int):
+        return bookmark_changes(self.bookmarks_of(a), self.bookmarks_of(b), self._bookmark_page_map(a, b))
+
+    def _refresh_bookmarks_panel(self) -> None:
+        if not hasattr(self, "bookmarks_panel"):
+            return
+        if not self.sessions:
+            self.bookmarks_panel.set_documents([])
+            return
+        ref = self.reference_index()
+        docs = [(s.name, self.bookmarks_of(i), [] if i == ref else self._bookmark_changes(ref, i))
+                for i, s in enumerate(self.sessions)]
+        self.bookmarks_panel.set_documents(docs, self.sessions[ref].name, self.bookmarks_of(ref))
+
+    def go_to_bookmark(self, index: int, k: int) -> None:
+        """Clique num marcador: leva o PDF até a página dele (e os outros ao marcador correspondente)."""
+        if not (0 <= index < len(self.sessions)):
+            return
+        marks = self.bookmarks_of(index)
+        if not (0 <= k < len(marks)) or marks[k].page < 0:
+            return
+        self.nav.show_page(index, marks[k].page)
+        if self.bookmarks_panel.sync and not self.nav.by_rows:
+            for j in range(len(self.sessions)):
+                if j == index:
+                    continue
+                other = self.bookmarks_of(j)
+                target = next((y for x, y in pair_bookmarks(marks, other) if x == k and y is not None), None)
+                if target is not None and other[target].page >= 0:
+                    self.nav.show_page(j, other[target].page)
+        self._strip_position = None
+        self.refresh()
+
+    def _bookmark_report(self, a: int, b: int) -> List[ReportEntry]:
+        """Diferenças dos marcadores, como linhas do relatório."""
+        from app.services import bookmarks as bm
+
+        ma, mb = self.bookmarks_of(a), self.bookmarks_of(b)
+        out = []
+        for change in self._bookmark_changes(a, b):
+            x = ma[change.a] if change.a is not None else None
+            y = mb[change.b] if change.b is not None else None
+            text_a = tr("Marcador: {title}", title=x.title) if x else ""
+            text_b = tr("Marcador: {title}", title=y.title) if y else ""
+            if change.kind == bm.PAGE:
+                text_b += " " + tr("(página diferente da esperada: p. {page})", page=(change.expected_page or 0) + 1)
+            kind = {bm.ADDED: ADDED, bm.REMOVED: REMOVED}.get(change.kind, CHANGED)
+            out.append(ReportEntry(kind, x.page if x and x.page >= 0 else None, text_a,
+                                   y.page if y and y.page >= 0 else None, text_b))
+        return out
+
+    def _bookmark_hints(self, a: int, b: int):
+        """Âncoras e pares de páginas dos marcadores de mesmo título (se a opção estiver ligada)."""
+        if not self.alignment.options.use_bookmarks:
+            return [], []
+        return bookmark_hints(self.bookmarks_of(a), self.bookmarks_of(b))
+
     def _results_button(self):
         from PySide6.QtWidgets import QToolButton
 
@@ -873,6 +979,7 @@ class MainWindow(QMainWindow):
         self._update_ui_state()
 
     def _rebuild_grid(self) -> None:
+        self._refresh_bookmarks_panel()
         while self.grid.count():
             item = self.grid.takeAt(0)
             if item.widget() is not None:
@@ -1209,7 +1316,7 @@ class MainWindow(QMainWindow):
 
         for action in (self.act_close_all, self.act_fit_width, self.act_fit_page,
                        self.act_zoom_in, self.act_zoom_out, self.act_find, self.act_export,
-                       self.act_save_session, *self.tool_actions.values()):
+                       self.act_save_session, self.act_edit_pages, *self.tool_actions.values()):
             action.setEnabled(has)
         self.act_undo.setEnabled(bool(self._undo))
         self.act_redo.setEnabled(bool(self._redo))
@@ -1282,6 +1389,7 @@ class MainWindow(QMainWindow):
             ("Ctrl+Shift+O", tr("Abrir todos os PDFs de uma pasta")),
             ("Ctrl+S", tr("Salvar sessão (PDFs, páginas e zoom)")),
             ("Ctrl+E", tr("Exportar comparação ou páginas atuais (PDF/PNG)")),
+            ("Ctrl+Shift+E", tr("Editar páginas (extrair, separar, juntar…) em um PDF ou em todos os alinhados")),
             ("→ / Page Down", tr("Próxima página em todos os PDFs")),
             ("← / Page Up", tr("Página anterior em todos os PDFs")),
             ("Ctrl+Home / Ctrl+End", tr("Início / fim de todos os PDFs")),
@@ -1597,7 +1705,8 @@ class MainWindow(QMainWindow):
             self.save_session_to(path)
 
     def save_session_to(self, path) -> Optional[Path]:
-        data = SessionData([SessionFile(s.path, s.offset) for s in self.sessions], self.nav.current, self.zoom_mode)
+        data = SessionData([SessionFile(s.path, s.offset) for s in self.sessions], self.nav.current, self.zoom_mode,
+                           self.compare.comparison_profile.to_dict())
         try:
             saved = save_session(path, data)
         except SessionError as exc:
@@ -1621,6 +1730,8 @@ class MainWindow(QMainWindow):
             self._notify("warning", tr("Sessão não aberta"), str(exc))
             return
         self.close_all()
+        if data.comparison:   # reabre com as mesmas opções de alinhamento e comparação
+            self.set_compare_settings(self.compare.with_profile(ComparisonProfile.from_dict(data.comparison)))
         self.add_files([f.path for f in data.files])
         offsets = {str(f.path.resolve()): f.offset for f in data.files}
         for session in self.sessions:
@@ -1966,10 +2077,11 @@ class MainWindow(QMainWindow):
         langs = ", ".join(ocr.installed_languages(tessdata)) or tr("nenhum (Tesseract não encontrado)")
         values = SettingsValues(str(self.settings.value("app/language", language())), self.ocr_language(),
                                 self.prefs.diff_colors(), self.mark_style, self.compare, self.updates_enabled(),
-                                self.wheel_notches())
+                                self.wheel_notches(), self.act_content_align.isChecked())
         dialog = SettingsDialog(values, tr("Idiomas instalados: {langs}. Use + para combinar (ex.: eng+por).",
                                            langs=langs), self,
-                                cache_info=self.cache_summary, clear_cache=self.clear_diff_cache)
+                                cache_info=self.cache_summary, clear_cache=self.clear_diff_cache,
+                                profiles=self.profiles)
         if dialog.exec():
             self.apply_settings(dialog.values())
 
@@ -1996,6 +2108,10 @@ class MainWindow(QMainWindow):
             pane.mark_style = values.mark_style
             pane.invalidate()
         self.set_compare_settings(values.compare)
+        content_align = getattr(values, "content_align", None)
+        if content_align is not None and content_align != self.act_content_align.isChecked():
+            self.act_content_align.setChecked(content_align)
+            self.toggle_content_align()
         self.refresh()
         if values.language != str(self.settings.value("app/language", language())):
             self.set_ui_language(values.language)
@@ -2012,6 +2128,14 @@ class MainWindow(QMainWindow):
                 pane.invalidate()
                 pane.canvas.invalidate()
         if self.alignment.set_options(compare.align_options):   # opções novas: refaz o alinhamento
+            self.update_alignment()
+            self.refresh()
+        if compare.tables != old.tables:
+            if compare.tables.separates and not self.indexer.detect_tables:
+                self.indexer.detect_tables = True        # as tabelas são procuradas ao ler os PDFs
+                self._reindex()
+            self._scoped.clear()
+            self.alignment.touch()
             self.update_alignment()
             self.refresh()
         if compare.batch_size != old.batch_size:
@@ -2052,7 +2176,8 @@ class MainWindow(QMainWindow):
         offsets = self._alignment_key()
         return (tuple(s.uid for s in self.sessions), tuple(id(i) for i in indexes),
                 self.compare.batch_size, offsets, self.indexer.ocr_enabled, self.indexer.ocr_language,
-                self.chain_mode, self.reference_index(), self.compare.scope.key(),
+                self.chain_mode, self.reference_index(), self.compare.scope.key(), self.compare.text,
+                self.compare.tables,
                 tuple(self._ignored(i) for i in range(len(self.sessions))), repr(self._sync_points()),
                 self._shown_pages() if self.compare.page_only else None)
 
@@ -2097,7 +2222,7 @@ class MainWindow(QMainWindow):
                                               self.compare.batch_size, primary)
             self.runner.configure(indexes, keys, offsets, self.compare.batch_size, options,
                                   pairs=self.comparison_pairs(), primary=primary, batches=plan,
-                                  sync=self._sync_points())
+                                  sync=self._sync_points(), text=self.compare.text, tables=self.compare.tables)
             self._batch_signature = signature
             self.nav.clear_diffs()
             if self.compare.next_mode != NEXT_AUTO and self.runner.batches:
@@ -2318,15 +2443,21 @@ class MainWindow(QMainWindow):
         session = self.sessions[index]
         base = self.indexer.index_for(session)
         scope, ignored = self.compare.scope, self._ignored(index)
-        if base is None or (not scope.active and not ignored):
+        separate = self.compare.tables.separates and base is not None and base.tables is not None
+        if base is None or (not scope.active and not ignored and not separate):
             return base
-        key = (session.uid, id(base), scope, ignored)
+        key = (session.uid, id(base), scope, ignored, separate)
         if key not in self._scoped:
             if len(self._scoped) > 40:
                 self._scoped.clear()
             geometry = self._geometry_for(index) if scope.active else []
-            self._scoped[key] = scoped_index(base, scope, geometry, ignored)
+            source = WithoutTables(base) if separate else base   # texto das tabelas fora do fluxo
+            self._scoped[key] = scoped_index(source, scope, geometry, ignored) if scope.active or ignored \
+                else source
         return self._scoped[key]
+
+    def _report_tables(self) -> Optional[TableOptions]:
+        return self.compare.tables if self.compare.tables.mode == CELLS else None
 
     def _compare_fingerprint(self, index: int) -> Optional[str]:
         """Identifica o PDF no cache da comparação (muda se mudam as páginas ignoradas)."""
@@ -2591,7 +2722,7 @@ class MainWindow(QMainWindow):
         if ia is None or ib is None or not ia.complete or not ib.complete:
             return None
         context = (self._compare_fingerprint(a), self._compare_fingerprint(b), self.indexer.ocr_enabled,
-                   self.indexer.ocr_language, self.compare.scope.key())
+                   self.indexer.ocr_language, self.compare.scope.key(), self.compare.tables.separates)
         return self.alignment.pair_match(ia, ib, context)
 
     def toggle_content_align(self) -> None:
@@ -2601,6 +2732,10 @@ class MainWindow(QMainWindow):
 
     def update_alignment(self, announce: bool = False) -> None:
         """Liga, desliga ou recalcula o alinhamento por conteúdo (páginas lado a lado)."""
+        self._update_alignment(announce)
+        self._refresh_bookmarks_panel()
+
+    def _update_alignment(self, announce: bool = False) -> None:
         primary = self.reference_index()
         if not self.act_content_align.isChecked() or len(self.sessions) < 2:
             self._set_moved([])
@@ -2618,7 +2753,8 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(tr("Alinhando por conteúdo… aguardando a leitura dos PDFs."), 4000)
                 return   # tenta de novo quando a leitura terminar
             pairs[j] = (match, key)
-        result = self.alignment.align([s.page_count for s in self.sessions], primary, pairs)
+        hints = {j: self._bookmark_hints(primary, j)[1] for j in pairs}
+        result = self.alignment.align([s.page_count for s in self.sessions], primary, pairs, hints)
         rows, moved = result.rows, result.moved
         self._set_moved(moved)
         if rows != self.nav.rows:
@@ -2714,7 +2850,7 @@ class MainWindow(QMainWindow):
                 match = self._pair_match(primary, j)
                 if match is not None and gap_key:
                     forced[j] = self.align_store.forced_anchors(gap_key)
-                    anchors[j] = combined_anchors(match, forced[j])
+                    anchors[j] = combined_anchors(match, forced[j], self._bookmark_hints(primary, j)[0])
         heights = [self._page_heights(i) for i in range(len(self.sessions))]
         self._layouts = compute_layouts(heights, scales, primary, anchors, manual, aligned, forced)
         self._layouts_key = key
@@ -3194,14 +3330,58 @@ class MainWindow(QMainWindow):
         self.settings.setValue("files/export_dir", str(Path(path).parent))
         self.save_report(path)
 
+    def page_mapping(self):
+        """Correspondência das páginas da referência com os outros PDFs (alinhamento ou deslocamentos)."""
+        from app.services.page_edit import Mapping
+
+        ref = self.reference_index()
+        if self.nav.by_rows:
+            return Mapping(self.nav.rows, ref)
+        return Mapping.by_offsets([s.page_count for s in self.sessions], [s.offset for s in self.sessions], ref)
+
+    def open_page_editor(self) -> None:
+        from app.ui.page_edit_dialog import PageEditDialog
+
+        if not self.sessions:
+            return
+        ref = self.reference_index()
+        folder = str(self.settings.value("files/edit_dir", "") or self.sessions[ref].path.parent)
+        dialog = PageEditDialog([s.name for s in self.sessions], [s.page_count for s in self.sessions], ref,
+                                [self.nav.page_for(i) for i in range(len(self.sessions))], self.page_mapping(),
+                                [[(b.level, b.title, b.page) for b in self.bookmarks_of(i)]
+                                 for i in range(len(self.sessions))], folder, self)
+        if dialog.exec():
+            self.run_page_edit(dialog.plan, dialog.folder(), dialog.open_check.isChecked())
+
+    def run_page_edit(self, plan, folder: str, open_results: bool = False) -> List[Path]:
+        from app.services.page_edit import EditError, write_plan
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            written = write_plan(plan, [s.doc for s in self.sessions], folder)
+        except EditError as exc:
+            self._notify("warning", tr("Páginas não gravadas"), str(exc))
+            return []
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.settings.setValue("files/edit_dir", folder)
+        self.statusBar().showMessage(tr("{n} PDF(s) gravado(s) em “{folder}”.", n=len(written),
+                                        folder=Path(folder).name), 6000)
+        if open_results and written:
+            self.add_files(written)
+        return written
+
     def build_report(self):
         from datetime import datetime
 
         pairs = []
         for a, b in self.comparison_pairs():
             ia, ib = self.compare_index(a), self.compare_index(b)
-            pairs.append(PairReport(self.sessions[a].name, self.sessions[b].name,
-                                    report_entries(ia, ib, sync=self._sync_points().get((a, b)))))
+            entries = report_entries(ia, ib, sync=self._sync_points().get((a, b)),
+                                     text=self.compare.text, tables=self._report_tables())
+            if self.compare.text.compare_bookmarks:
+                entries += self._bookmark_report(a, b)
+            pairs.append(PairReport(self.sessions[a].name, self.sessions[b].name, entries))
         if self.chain_mode:
             mode = tr("Em cadeia (cada PDF com o anterior)")
         else:
@@ -3517,6 +3697,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue("view/results_panel", self.results_dock.isVisible())
         self.settings.setValue("view/marks_panel", self.marks_dock.isVisible())
+        self.settings.setValue("view/bookmarks_panel", self.bookmarks_dock.isVisible())
         self._update_executor.shutdown(wait=False, cancel_futures=True)
         self.settings.setValue("view/mark_toolbar", self.mark_toolbar.isVisible())
         self._save_view_settings()

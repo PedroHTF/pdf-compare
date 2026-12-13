@@ -8,7 +8,7 @@ from __future__ import annotations
 import string
 import unicodedata
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import fitz
 
@@ -80,6 +80,7 @@ class DocumentIndex:
         self.page_count = page_count
         self.pages: List[List[Token]] = []
         self._folded: Dict[Tuple[bool, bool], List[List[str]]] = {}
+        self.tables: Optional[list] = None   # tabelas por página (tables.Table), se detectadas
 
     @property
     def complete(self) -> bool:

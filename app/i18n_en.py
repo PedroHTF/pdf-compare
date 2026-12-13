@@ -1006,8 +1006,6 @@ EN = {
         'Paragraphs that changed place between the PDFs, compared side by side',
     'Parágrafos que mudaram de lugar entre os PDFs. Na rolagem contínua, cada parágrafo movido e o lugar onde ele estava ganham um selo roxo; clique no selo para voltar aqui.':
         'Paragraphs that changed place between the PDFs. In continuous scrolling, each moved paragraph and the place where it was get a purple badge; click the badge to come back here.',
-    'Semelhança mínima entre parágrafos':
-        'Minimum similarity between paragraphs',
     'Semelhança: {pct}% (palavras alteradas em destaque).':
         'Similarity: {pct}% (changed words highlighted).',
     'Texto igual nos dois PDFs; só mudou de lugar.':
@@ -1018,4 +1016,331 @@ EN = {
         'p. {a} → p. {b} ({name})',
     '{n} parágrafo(s) mudou(aram) de lugar (Navegar › Parágrafos movidos).':
         '{n} paragraph(s) changed place (Navigate › Moved paragraphs).',
+    # --- v0.6.0: alinhamento e comparação ---------------------------------------------
+    ' % da semelhança mínima':
+        ' % of the minimum similarity',
+    ' linhas':
+        ' lines',
+    ' palavras':
+        ' words',
+    ' vezes':
+        ' times',
+    'A palavra hifenizada no fim da linha sempre é juntada.':
+        'A word hyphenated at the end of a line is always joined.',
+    'Aceitar parágrafo dividido em dois ou dois juntados em um':
+        'Accept a paragraph split in two or two merged into one',
+    'Acentos':
+        'Accents',
+    'Acima disso, as páginas que sobraram são pareadas só pela ordem':
+        'Above this, the leftover pages are paired by order only',
+    'Alinhamento e comparação':
+        'Alignment and comparison',
+    'Alinhamento por conteúdo':
+        'Align by content',
+    'Alinhar por conteúdo (Ctrl+Shift+L)':
+        'Align by content (Ctrl+Shift+L)',
+    'Avançado':
+        'Advanced',
+    'Candidatos guardados por parágrafo':
+        'Candidates kept per paragraph',
+    'Como separar parágrafos':
+        'How to split paragraphs',
+    'Contratos':
+        'Contracts',
+    'Detectar parágrafos movidos':
+        'Detect moved paragraphs',
+    'Entre dois parágrafos já pareados, os que sobraram são pareados pela ordem com um limite menor. 100% = o mesmo limite.':
+        'Between two paired paragraphs, the leftover ones are paired by order with a lower threshold. 100% = the same threshold.',
+    'Entre parágrafos já pareados':
+        'Between paired paragraphs',
+    'Espaço entre linhas maior que o normal':
+        'Larger than normal space between lines',
+    'Esse nome é de um perfil pronto. Escolha outro.':
+        'That name belongs to a built-in profile. Choose another one.',
+    'Excluir':
+        'Delete',
+    'Formato dos números (1.000,00 = 1000 = 1,000.00)':
+        'Number format (1.000,00 = 1000 = 1,000.00)',
+    'Ignorar texto repetido mais de':
+        'Ignore text repeated more than',
+    'Itens de lista (a), 1., •)':
+        'List items (a), 1., •)',
+    'Juntar o parágrafo cortado pela quebra de página':
+        'Join a paragraph cut by a page break',
+    'Limite das páginas que sobraram':
+        'Leftover pages limit',
+    'Limite do trecho entre pares':
+        'Limit of the passage between pairs',
+    'Linha anterior curta (fim de parágrafo justificado)':
+        'Short previous line (end of a justified paragraph)',
+    'Maiúsculas e minúsculas':
+        'Upper and lower case',
+    'Mostrar opções avançadas (desempenho)':
+        'Show advanced options (performance)',
+    'Nome do perfil:':
+        'Profile name:',
+    'PDFs escaneados (OCR)':
+        'Scanned PDFs (OCR)',
+    'Padrão':
+        'Default',
+    'Parágrafos com menos palavras (títulos) só são pareados se forem iguais':
+        'Paragraphs with fewer words (titles) are only paired when equal',
+    'Parágrafos maiores são divididos (texto corrido sem espaçamento)':
+        'Longer paragraphs are split (running text without spacing)',
+    'Perfil':
+        'Profile',
+    'Personalizado':
+        'Custom',
+    'Pontuação nas pontas das palavras':
+        'Punctuation at the ends of words',
+    'Recuo na primeira linha':
+        'First-line indent',
+    'Recuo, linha curta e item só separam depois de um fim de frase':
+        'Indent, short line and list item only split after a sentence end',
+    'Restaurar padrão':
+        'Restore default',
+    'Salvar como…':
+        'Save as…',
+    'Salvar perfil':
+        'Save profile',
+    'Tabelas e relatórios financeiros':
+        'Tables and financial reports',
+    'Tamanho máximo de um parágrafo':
+        'Maximum paragraph length',
+    'Tamanho mínimo de um parágrafo movido':
+        'Minimum length of a moved paragraph',
+    'Texto padrão repetido mais vezes que isso (ex.: "Em branco") não é usado para alinhar':
+        'Boilerplate repeated more times than this (e.g. "Intentionally blank") is not used for alignment',
+    'Trechos maiores entre parágrafos pareados são comparados linha a linha':
+        'Larger passages between paired paragraphs are compared line by line',
+    'Títulos: exigir texto igual abaixo de':
+        'Titles: require equal text below',
+    'Um perfil guarda todas as opções desta aba. A sessão salva (.pdfcompare) guarda o perfil em uso.':
+        'A profile keeps every option on this tab. A saved session (.pdfcompare) keeps the profile in use.',
+    'Usar o perfil':
+        'Use the profile',
+    'Valores maiores acham mais correspondências em documentos longos, mas demoram mais.':
+        'Higher values find more matches in long documents, but take longer.',
+    'Alinhar por':
+        'Align by',
+    'Caractere':
+        'Character',
+    'Caractere: numa palavra trocada, só as letras diferentes (posição estimada). Frase/parágrafo: destaca o trecho inteiro que tem alguma diferença.':
+        'Character: in a replaced word, only the different letters (estimated position). Sentence/paragraph: highlights the whole passage that has any difference.',
+    'Comparação de texto':
+        'Text comparison',
+    'Destacar as diferenças por':
+        'Highlight differences by',
+    'Frase':
+        'Sentence',
+    'Frase inteira':
+        'Whole sentence',
+    'Não conta como diferença:':
+        'Does not count as a difference:',
+    'O que é comparado com o quê para alinhar os PDFs. Página inteira: só pareia as páginas (sem parágrafos movidos nem espaços dentro da página).':
+        'What is compared with what to align the PDFs. Whole page: only pairs the pages (no moved paragraphs or spaces inside the page).',
+    'Palavra':
+        'Word',
+    'Parágrafo':
+        'Paragraph',
+    'Parágrafo inteiro':
+        'Whole paragraph',
+    'Semelhança mínima':
+        'Minimum similarity',
+    'Comparar como texto corrido':
+        'Compare as running text',
+    'Comparar célula a célula':
+        'Compare cell by cell',
+    'Célula a célula e Ignorar tiram o texto das tabelas do alinhamento por parágrafos. As tabelas são procuradas ao ler os PDFs.':
+        'Cell by cell and Ignore take the table text out of the paragraph alignment. Tables are detected while the PDFs are read.',
+    'Ignorar as tabelas':
+        'Ignore tables',
+    'Nenhuma':
+        'None',
+    'Números que diferem até a tolerância não são marcados (ex.: 100,00 e 100,01 com tolerância 0,01).':
+        'Numbers that differ by up to the tolerance are not marked (e.g. 100.00 and 100.01 with tolerance 0.01).',
+    'Parear as linhas':
+        'Pair rows',
+    'Pela 1ª coluna (chave)':
+        'By the 1st column (key)',
+    'Pela ordem':
+        'By order',
+    'Pelo conteúdo, em qualquer ordem':
+        'By content, in any order',
+    'Só valores numéricos contam como diferença':
+        'Only numeric values count as differences',
+    'Tabelas':
+        'Tables',
+    'Tolerância numérica (absoluta)':
+        'Numeric tolerance (absolute)',
+    'Tolerância numérica (relativa)':
+        'Numeric tolerance (relative)',
+    '(página diferente da esperada: p. {page})':
+        '(page different from the expected one: p. {page})',
+    'Ao clicar num marcador, os outros PDFs vão ao marcador de mesmo título (ou parecido). Com o alinhamento por conteúdo, todos já acompanham.':
+        'When you click a bookmark, the other PDFs go to the bookmark with the same (or a similar) title. With align by content on, they all follow anyway.',
+    'Levar os outros PDFs ao marcador correspondente':
+        'Take the other PDFs to the matching bookmark',
+    'Listar no relatório as diferenças dos marcadores':
+        'List bookmark differences in the report',
+    'Mar&cadores (bookmarks)':
+        '&Bookmarks',
+    'Marcador: {title}':
+        'Bookmark: {title}',
+    'Marcadores':
+        'Bookmarks',
+    'Marcadores da referência que não existem neste PDF':
+        'Reference bookmarks that do not exist in this PDF',
+    'Mostrar os marcadores (sumário) de cada PDF e as diferenças (Ctrl+Shift+B)':
+        'Show the bookmarks (outline) of each PDF and their differences (Ctrl+Shift+B)',
+    'Nenhum PDF com marcadores.':
+        'No PDF has bookmarks.',
+    'Os capítulos com o mesmo título ficam lado a lado. Os ajustes feitos à mão têm prioridade.':
+        'Chapters with the same title are placed side by side. Manual adjustments take priority.',
+    'Sem marcadores':
+        'No bookmarks',
+    'Só em {name}: {n} marcador(es)':
+        'Only in {name}: {n} bookmark(s)',
+    'Usar os marcadores (bookmarks) de mesmo título como pontos de alinhamento':
+        'Use bookmarks with the same title as alignment points',
+    'fora do PDF':
+        'outside the PDF',
+    'novo':
+        'new',
+    'p. {page}':
+        'p. {page}',
+    'página diferente (esperada: p. {page})':
+        'different page (expected: p. {page})',
+    'renomeado':
+        'renamed',
+    ' página(s) por arquivo':
+        ' page(s) per file',
+    '(referência)':
+        '(reference)',
+    '(vazio = todas)':
+        '(empty = all)',
+    '({n} página(s) girada(s))':
+        '({n} page(s) rotated)',
+    'A cada N páginas':
+        'Every N pages',
+    'A seleção de páginas precisa ser feita no PDF de referência.':
+        'The pages must be chosen in the reference PDF.',
+    'Abrir os PDFs gerados':
+        'Open the generated PDFs',
+    'Aplicar':
+        'Apply',
+    'As páginas são escolhidas no PDF de referência; nos outros PDFs entram as páginas correspondentes (mesmo com números diferentes).':
+        'The pages are chosen in the reference PDF; the other PDFs use the matching pages (even with different numbers).',
+    'Ação':
+        'Action',
+    'Ação desconhecida.':
+        'Unknown action.',
+    'Depois da página':
+        'After page',
+    'Editar &páginas…':
+        'Edit &pages…',
+    'Editar páginas':
+        'Edit pages',
+    'Editar páginas (extrair, separar, juntar…) em um PDF ou em todos os alinhados':
+        'Edit pages (extract, split, merge…) in one PDF or in all aligned PDFs',
+    'Em todos os PDFs abertos, pelo alinhamento':
+        'In all open PDFs, following the alignment',
+    'Escolha 90°, 180° ou 270°.':
+        'Choose 90°, 180° or 270°.',
+    'Escolha a pasta onde salvar.':
+        'Choose the folder to save to.',
+    'Escolha o PDF de onde vêm as páginas inseridas.':
+        'Choose the PDF the inserted pages come from.',
+    'Escolha pelo menos dois PDFs para juntar.':
+        'Choose at least two PDFs to merge.',
+    'Escolha pelo menos um PDF.':
+        'Choose at least one PDF.',
+    'Escolher…':
+        'Choose…',
+    'Excluir páginas':
+        'Delete pages',
+    'Excluir todas as páginas de {name} deixaria o PDF vazio.':
+        'Deleting every page of {name} would leave the PDF empty.',
+    'Extrair páginas para um PDF novo':
+        'Extract pages to a new PDF',
+    'Extrair, excluir, girar, reordenar, inserir, separar ou juntar páginas, em um PDF ou em todos os alinhados (gera arquivos novos)':
+        'Extract, delete, rotate, reorder, insert, split or merge pages, in one PDF or in all aligned PDFs (creates new files)',
+    'Girar':
+        'Rotate',
+    'Girar páginas':
+        'Rotate pages',
+    'Informe as páginas (ex.: 1-3, 7).':
+        'Enter the pages (e.g. 1-3, 7).',
+    'Informe os intervalos (ex.: 1-3; 4-10).':
+        'Enter the ranges (e.g. 1-3; 4-10).',
+    'Inserir páginas de outro PDF':
+        'Insert pages from another PDF',
+    'Intercalar as páginas correspondentes':
+        'Interleave the matching pages',
+    'Intercalar precisa do alinhamento das páginas.':
+        'Interleaving needs the page alignment.',
+    'Intervalos':
+        'Ranges',
+    'Juntar':
+        'Merge',
+    'Juntar PDFs':
+        'Merge PDFs',
+    'Nenhuma página de {name} corresponde à seleção.':
+        'No page of {name} matches the selection.',
+    'No início':
+        'At the beginning',
+    'Nova ordem':
+        'New order',
+    'Não foi possível gravar na pasta “{name}”: {error}':
+        'Could not write to the folder “{name}”: {error}',
+    'Nível dos marcadores':
+        'Bookmark level',
+    'Os PDFs abertos não são alterados: o resultado é sempre gravado em arquivos novos, com os marcadores das páginas mantidas.':
+        'The open PDFs are not changed: the result is always saved to new files, with the bookmarks of the kept pages.',
+    'PDF':
+        'PDF',
+    'Para aplicar em vários PDFs é preciso saber quais páginas se correspondem.':
+        'To apply to several PDFs, the matching pages must be known.',
+    'Por intervalos (ex.: 1-3; 4-10)':
+        'By ranges (e.g. 1-3; 4-10)',
+    'Por marcadores (um PDF por capítulo)':
+        'By bookmarks (one PDF per chapter)',
+    'Prévia':
+        'Preview',
+    'Página fora do PDF: “{part}” (o PDF tem {n} páginas)':
+        'Page outside the PDF: “{part}” (the PDF has {n} pages)',
+    'Páginas':
+        'Pages',
+    'Páginas de':
+        'Pages from',
+    'Páginas inseridas':
+        'Inserted pages',
+    'Páginas inválidas: “{part}”':
+        'Invalid pages: “{part}”',
+    'Páginas não gravadas':
+        'Pages not saved',
+    'Reordenar páginas':
+        'Reorder pages',
+    'Salvar na pasta':
+        'Save to folder',
+    'Separar':
+        'Split',
+    'Separar em vários PDFs':
+        'Split into several PDFs',
+    'Só neste PDF':
+        'Only in this PDF',
+    'Tamanho':
+        'Size',
+    'Um PDF depois do outro':
+        'One PDF after the other',
+    'ex.: 1-3, 7':
+        'e.g. 1-3, 7',
+    'todas':
+        'all',
+    '{file} — {n} página(s): {parts}':
+        '{file} — {n} page(s): {parts}',
+    '{name} não tem marcadores no nível {level}.':
+        '{name} has no bookmarks at level {level}.',
+    '{n} PDF(s) gravado(s) em “{folder}”.':
+        '{n} PDF(s) saved to “{folder}”.',
 }
