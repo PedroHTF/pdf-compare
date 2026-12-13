@@ -172,6 +172,13 @@ GAP_CELLS = 1_600               # trechos maiores entre parágrafos pareados: co
 MAX_LEFTOVER_CELLS = 40_000     # páginas que sobraram (a x b) acima disso: pareadas só pela ordem
 MIN_THRESHOLD = 0.3
 
+# unidade do alinhamento: o que é comparado com o quê
+UNIT_PAGE = "page"              # páginas inteiras, pela semelhança das palavras
+UNIT_PARAGRAPH = "paragraph"    # parágrafos (padrão)
+UNIT_SENTENCE = "sentence"      # frases
+UNIT_LINE = "line"              # linhas
+UNITS = (UNIT_PAGE, UNIT_PARAGRAPH, UNIT_SENTENCE, UNIT_LINE)
+
 
 @dataclass(frozen=True)
 class AlignOptions:
@@ -182,6 +189,7 @@ class AlignOptions:
     """
 
     threshold: float = DEFAULT_THRESHOLD        # nota mínima (0..1) para dois parágrafos serem o mesmo
+    unit: str = UNIT_PARAGRAPH                  # página, parágrafo, frase ou linha (UNITS)
     gap_factor: float = GAP_FACTOR              # fração da nota usada entre parágrafos já pareados
     short_words: int = SHORT_WORDS              # abaixo disso (títulos) só casa se for igual
     min_moved_words: int = MIN_MOVED_WORDS      # tamanho mínimo de um parágrafo movido
@@ -206,6 +214,7 @@ class AlignOptions:
         return replace(
             self,
             threshold=min(max(float(self.threshold), MIN_THRESHOLD), 1.0),
+            unit=self.unit if self.unit in UNITS else UNIT_PARAGRAPH,
             gap_factor=min(max(float(self.gap_factor), 0.0), 1.0),
             short_words=max(int(self.short_words), 1),
             min_moved_words=max(int(self.min_moved_words), 1),
@@ -295,6 +304,42 @@ def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: flo
 
 
 Span = Tuple[int, int, int, int]   # parágrafos [i0, i1) do a pareados com [j0, j1) do b
+
+
+def sentences(lines: Sequence[Line], options: Optional[AlignOptions] = None) -> List[Paragraph]:
+    """Divide cada parágrafo em frases (fim de frase em qualquer ponto da linha).
+
+    Uma frase vai da linha onde começa até a linha onde termina; duas frases
+    na mesma linha compartilham essa linha.
+    """
+    out: List[Paragraph] = []
+    for p in paragraphs(lines, options=options):
+        words: List[str] = []
+        first = p.first
+        for k in range(p.first, p.last):
+            keys, raws = lines[k].key.split(), lines[k].text.split()
+            if len(keys) != len(raws):          # não dá para saber onde a frase termina: linha inteira
+                raws = [""] * (len(keys) - 1) + [lines[k].text]
+            for key, raw in zip(keys, raws):
+                if not words:
+                    first = k
+                words.append(key)
+                if _SENTENCE_END.search(raw):
+                    out.append(Paragraph(first, k + 1, tuple(words)))
+                    words = []
+        if words:
+            out.append(Paragraph(first, p.last, tuple(words)))
+    return out
+
+
+def units(lines: Sequence[Line], options: Optional[AlignOptions] = None) -> List[Paragraph]:
+    """Unidades do alinhamento (parágrafos, frases ou linhas; ver `AlignOptions.unit`)."""
+    o = options or DEFAULT_OPTIONS
+    if o.unit == UNIT_LINE:
+        return [Paragraph(k, k + 1, tuple(line.key.split())) for k, line in enumerate(lines)]
+    if o.unit == UNIT_SENTENCE:
+        return sentences(lines, o)
+    return paragraphs(lines, options=o)
 
 
 def _words_of(ps: Sequence[Paragraph], start: int, end: int) -> Tuple[str, ...]:
@@ -480,7 +525,9 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] =
     options = options.normalized()
     threshold = options.threshold
     la, lb = document_lines(a), document_lines(b)
-    pa, pb = paragraphs(la, options=options), paragraphs(lb, options=options)
+    if options.unit == UNIT_PAGE:
+        return _match_pages(a, b, la, lb, options)
+    pa, pb = units(la, options), units(lb, options)
     candidates = _candidates(pa, pb, threshold, options)
     weights = [(i, j, score * (len(pa[i].words) + len(pb[j].words)) / 2) for i, j, score in candidates]
     chain = _increasing_subset(weights)
@@ -517,6 +564,21 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] =
     return PairMatch(a.page_count, b.page_count, sorted(anchors), votes,
                      _page_words(la, a.page_count), _page_words(lb, b.page_count), moves,
                      sum(i1 - i0 for i0, i1, _, _ in spans), options)
+
+
+def _match_pages(a: DocumentIndex, b: DocumentIndex, la: Sequence[Line], lb: Sequence[Line],
+                 options: AlignOptions) -> PairMatch:
+    """Unidade "página": pareia as páginas inteiras, em ordem, pela semelhança das palavras."""
+    match = PairMatch(a.page_count, b.page_count, [], {}, _page_words(la, a.page_count),
+                      _page_words(lb, b.page_count), [], 0, options)
+    anchors = []
+    for pa, pb in _pair_leftovers(match, list(range(a.page_count)), list(range(b.page_count))):
+        if pa is not None and pb is not None:
+            match.votes[(pa, pb)] = 1
+            anchors.append((pa, 0.0, pb, 0.0))      # topo das páginas pareadas lado a lado
+    match.anchors = sorted(anchors)
+    match.paired = len(anchors)
+    return match
 
 
 def _find_moves(candidates, la, lb, pa, pb, spans: Sequence[Span], free_a: Set[int], free_b: Set[int],

@@ -35,8 +35,14 @@ from app.services.compare_profiles import (
     ProfileStore,
     matching_profile,
 )
-from app.services.content_align import DEFAULT_OPTIONS
-from app.services.text_diff import TextOptions
+from app.services.content_align import (
+    DEFAULT_OPTIONS,
+    UNIT_LINE,
+    UNIT_PAGE,
+    UNIT_PARAGRAPH,
+    UNIT_SENTENCE,
+)
+from app.services.text_diff import MARK_CHAR, MARK_PARAGRAPH, MARK_SENTENCE, MARK_WORD, TextOptions
 
 
 def profile_label(name: str) -> str:
@@ -98,9 +104,11 @@ class AlignSettingsTab(QScrollArea):
         layout.addStretch(1)
         self.setWidget(page)
         for widget in self._option_widgets():
-            signal = widget.toggled if isinstance(widget, QCheckBox) else widget.valueChanged
+            signal = (widget.toggled if isinstance(widget, QCheckBox) else
+                      widget.currentIndexChanged if isinstance(widget, QComboBox) else widget.valueChanged)
             signal.connect(self._option_changed)
-        self.detect_moves_check.toggled.connect(self.min_moved_spin.setEnabled)
+        self.detect_moves_check.toggled.connect(self._sync_enabled)
+        self.unit_combo.currentIndexChanged.connect(self._sync_enabled)
         self._fill_profiles()
         self.show_profile(profile)
 
@@ -131,13 +139,21 @@ class AlignSettingsTab(QScrollArea):
         self.content_align_check.setChecked(bool(content_align))
         self.content_align_check.setVisible(content_align is not None)
         form.addRow(self.content_align_check)
+        self.unit_combo = QComboBox()
+        self.unit_combo.addItem(tr("Parágrafo"), UNIT_PARAGRAPH)
+        self.unit_combo.addItem(tr("Frase"), UNIT_SENTENCE)
+        self.unit_combo.addItem(tr("Linha"), UNIT_LINE)
+        self.unit_combo.addItem(tr("Página inteira"), UNIT_PAGE)
+        self.unit_combo.setToolTip(tr("O que é comparado com o quê para alinhar os PDFs. Página inteira: só "
+                                      "pareia as páginas (sem parágrafos movidos nem espaços dentro da página)."))
+        form.addRow(tr("Alinhar por"), self.unit_combo)
         self.similarity_spin = QSpinBox()
         self.similarity_spin.setRange(MIN_SIMILARITY, 100)
         self.similarity_spin.setSuffix(" %")
         self.similarity_spin.setToolTip(tr("Alinhar por conteúdo: dois parágrafos são considerados o mesmo "
                                            "(em ordem ou movido) a partir desta semelhança, palavra por palavra. "
                                            "Mais baixo: acha parágrafos mais alterados, com mais risco de engano."))
-        form.addRow(tr("Semelhança mínima entre parágrafos"), self.similarity_spin)
+        form.addRow(tr("Semelhança mínima"), self.similarity_spin)
         self.gap_spin = QSpinBox()
         self.gap_spin.setRange(0, 100)
         self.gap_spin.setSuffix(tr(" % da semelhança mínima"))
@@ -185,8 +201,18 @@ class AlignSettingsTab(QScrollArea):
         return box
 
     def _text_group(self) -> QGroupBox:
-        box = QGroupBox(tr("Comparação de texto: o que não conta como diferença"))
+        box = QGroupBox(tr("Comparação de texto"))
         form = QFormLayout(box)
+        self.mark_combo = QComboBox()
+        self.mark_combo.addItem(tr("Caractere"), MARK_CHAR)
+        self.mark_combo.addItem(tr("Palavra"), MARK_WORD)
+        self.mark_combo.addItem(tr("Frase inteira"), MARK_SENTENCE)
+        self.mark_combo.addItem(tr("Parágrafo inteiro"), MARK_PARAGRAPH)
+        self.mark_combo.setToolTip(tr("Caractere: numa palavra trocada, só as letras diferentes (posição "
+                                      "estimada). Frase/parágrafo: destaca o trecho inteiro que tem alguma "
+                                      "diferença."))
+        form.addRow(tr("Destacar as diferenças por"), self.mark_combo)
+        form.addRow(QLabel(tr("Não conta como diferença:")))
         self.case_check = QCheckBox(tr("Maiúsculas e minúsculas"))
         self.accents_check = QCheckBox(tr("Acentos"))
         self.punctuation_check = QCheckBox(tr("Pontuação nas pontas das palavras"))
@@ -216,7 +242,7 @@ class AlignSettingsTab(QScrollArea):
         return box
 
     def _option_widgets(self) -> List[QWidget]:
-        return [self.similarity_spin, self.gap_spin, self.short_spin, self.split_merge_check,
+        return [self.unit_combo, self.mark_combo, self.similarity_spin, self.gap_spin, self.short_spin, self.split_merge_check,
                 self.detect_moves_check, self.min_moved_spin, self.repeats_spin, self.spacing_check,
                 self.indent_check, self.short_line_check, self.list_check, self.sentence_check,
                 self.join_pages_check, self.max_lines_spin, self.case_check, self.accents_check,
@@ -276,13 +302,14 @@ class AlignSettingsTab(QScrollArea):
         self._hidden_align = a
         self._loading = True
         try:
+            self.unit_combo.setCurrentIndex(max(self.unit_combo.findData(a.unit), 0))
+            self.mark_combo.setCurrentIndex(max(self.mark_combo.findData(t.mark_level), 0))
             self.similarity_spin.setValue(profile.similarity)
             self.gap_spin.setValue(round(a.gap_factor * 100))
             self.short_spin.setValue(a.short_words)
             self.split_merge_check.setChecked(a.allow_split_merge)
             self.detect_moves_check.setChecked(a.detect_moves)
             self.min_moved_spin.setValue(a.min_moved_words)
-            self.min_moved_spin.setEnabled(a.detect_moves)
             self.repeats_spin.setValue(a.max_repeats)
             self.spacing_check.setChecked(a.split_spacing)
             self.indent_check.setChecked(a.split_indent)
@@ -300,6 +327,7 @@ class AlignSettingsTab(QScrollArea):
             self.leftover_spin.setValue(a.max_leftover_cells)
         finally:
             self._loading = False
+        self._sync_enabled()
         self._select(matching_profile(profile, self.store))
 
     def profile(self) -> ComparisonProfile:
@@ -313,14 +341,23 @@ class AlignSettingsTab(QScrollArea):
             require_sentence_end=self.sentence_check.isChecked(), join_pages=self.join_pages_check.isChecked(),
             max_paragraph_lines=self.max_lines_spin.value(), candidates=self.candidates_spin.value(),
             gap_cells=self.gap_cells_spin.value(), max_leftover_cells=self.leftover_spin.value(),
-            threshold=DEFAULT_OPTIONS.threshold,
+            threshold=DEFAULT_OPTIONS.threshold, unit=self.unit_combo.currentData(),
         )
         text = TextOptions(case_sensitive=not self.case_check.isChecked(),
                            ignore_accents=self.accents_check.isChecked(),
                            ignore_punctuation=self.punctuation_check.isChecked(),
-                           ignore_number_format=self.numbers_check.isChecked())
+                           ignore_number_format=self.numbers_check.isChecked(),
+                           mark_level=self.mark_combo.currentData())
         return ComparisonProfile(self.profile_combo.currentData() or CUSTOM, self.similarity_spin.value(),
                                  align, text)
+
+    def _sync_enabled(self) -> None:
+        """Opções que não valem para a unidade "página inteira" (ou sem parágrafos movidos) ficam inativas."""
+        by_text = self.unit_combo.currentData() != UNIT_PAGE
+        for widget in (self.gap_spin, self.short_spin, self.split_merge_check, self.detect_moves_check,
+                       self.repeats_spin):
+            widget.setEnabled(by_text)
+        self.min_moved_spin.setEnabled(by_text and self.detect_moves_check.isChecked())
 
     def content_align(self) -> Optional[bool]:
         """Alinhar por conteúdo ligado/desligado (None: a janela não informou, não muda)."""
