@@ -19,6 +19,7 @@ from app.services.compare_profiles import (
     ComparisonProfile,
 )
 from app.services.content_align import DEFAULT_OPTIONS, AlignOptions
+from app.services.tables import DEFAULT_TABLES, TableOptions
 from app.services.text_diff import DEFAULT_TEXT, TextOptions
 from app.services.diff_batches import DEFAULT_BATCH_SIZE, DEFAULT_RETENTION_DAYS
 from app.services.text_diff import ADDED, CHANGED, REMOVED
@@ -92,6 +93,7 @@ class CompareSettings:
     align_similarity: int = DEFAULT_ALIGN_SIMILARITY   # % mínimo de semelhança entre parágrafos (alinhamento)
     align: AlignOptions = DEFAULT_OPTIONS   # demais opções do alinhamento (a semelhança vem de align_similarity)
     text: TextOptions = DEFAULT_TEXT        # o que conta como diferença no texto
+    tables: TableOptions = DEFAULT_TABLES   # tabelas: como texto, célula a célula ou ignoradas
     profile: str = DEFAULT_PROFILE          # perfil de comparação em uso ("" = opções mexidas à mão)
 
     @property
@@ -107,11 +109,11 @@ class CompareSettings:
 
     @property
     def comparison_profile(self) -> ComparisonProfile:
-        return ComparisonProfile(self.profile, self.align_similarity, self.align, self.text)
+        return ComparisonProfile(self.profile, self.align_similarity, self.align, self.text, self.tables)
 
     def with_profile(self, profile: ComparisonProfile) -> "CompareSettings":
         return replace(self, profile=profile.name, align_similarity=profile.similarity,
-                       align=profile.align, text=profile.text)
+                       align=profile.align, text=profile.text, tables=profile.tables)
 
 
 DEFAULT_COMPARE = CompareSettings()
@@ -164,6 +166,7 @@ class Preferences:
                                        MIN_ALIGN_SIMILARITY, 100),
             align=self._profile_part("compare/align").align,
             text=self._profile_part("compare/text").text,
+            tables=self._profile_part("compare/tables").tables,
             profile=str(self.settings.value("compare/profile", d.profile) or ""),
         )
 
@@ -206,6 +209,7 @@ class Preferences:
         self.settings.setValue("compare/align_similarity", c.align_similarity)
         self.settings.setValue("compare/align", json.dumps(c.comparison_profile.to_dict()["align"]))
         self.settings.setValue("compare/text", json.dumps(asdict(c.text)))
+        self.settings.setValue("compare/tables", json.dumps(asdict(c.tables)))
         self.settings.setValue("compare/profile", c.profile)
 
     # --- estilo das marcações -------------------------------------------------------

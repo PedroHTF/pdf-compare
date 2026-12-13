@@ -89,6 +89,10 @@ class FilteredIndex(DocumentIndex):
         self._folded = {}
 
     @property
+    def tables(self):
+        return getattr(self.base, "tables", None)
+
+    @property
     def pages(self) -> List[List[Token]]:   # type: ignore[override]
         source = self.base.pages
         while len(self._filtered) < len(source):

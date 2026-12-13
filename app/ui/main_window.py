@@ -67,6 +67,7 @@ from app.services.compare_scope import (
 )
 from app.services.alignment import AlignmentEngine
 from app.services.compare_profiles import ComparisonProfile, ProfileStore
+from app.services.tables import CELLS, TableOptions, WithoutTables
 from app.services.content_align import (
     AlignmentStore,
     Move,
@@ -231,6 +232,7 @@ class MainWindow(QMainWindow):
         self.panes: List[PdfPane] = []
         self.nav = NavigationController()
         self.indexer = IndexScheduler(self)
+        self.indexer.detect_tables = self.compare.tables.separates
         self.indexer.progress.connect(self._on_index_progress)
         self.indexer.document_indexed.connect(self._on_document_indexed)
         self.indexer.ocr_failed.connect(self._on_ocr_failed)
@@ -2024,6 +2026,14 @@ class MainWindow(QMainWindow):
         if self.alignment.set_options(compare.align_options):   # opções novas: refaz o alinhamento
             self.update_alignment()
             self.refresh()
+        if compare.tables != old.tables:
+            if compare.tables.separates and not self.indexer.detect_tables:
+                self.indexer.detect_tables = True        # as tabelas são procuradas ao ler os PDFs
+                self._reindex()
+            self._scoped.clear()
+            self.alignment.touch()
+            self.update_alignment()
+            self.refresh()
         if compare.batch_size != old.batch_size:
             self._batch_signature = None        # novo tamanho de lote: replaneja
             self._realign_pending = False
@@ -2063,6 +2073,7 @@ class MainWindow(QMainWindow):
         return (tuple(s.uid for s in self.sessions), tuple(id(i) for i in indexes),
                 self.compare.batch_size, offsets, self.indexer.ocr_enabled, self.indexer.ocr_language,
                 self.chain_mode, self.reference_index(), self.compare.scope.key(), self.compare.text,
+                self.compare.tables,
                 tuple(self._ignored(i) for i in range(len(self.sessions))), repr(self._sync_points()),
                 self._shown_pages() if self.compare.page_only else None)
 
@@ -2107,7 +2118,7 @@ class MainWindow(QMainWindow):
                                               self.compare.batch_size, primary)
             self.runner.configure(indexes, keys, offsets, self.compare.batch_size, options,
                                   pairs=self.comparison_pairs(), primary=primary, batches=plan,
-                                  sync=self._sync_points(), text=self.compare.text)
+                                  sync=self._sync_points(), text=self.compare.text, tables=self.compare.tables)
             self._batch_signature = signature
             self.nav.clear_diffs()
             if self.compare.next_mode != NEXT_AUTO and self.runner.batches:
@@ -2328,15 +2339,21 @@ class MainWindow(QMainWindow):
         session = self.sessions[index]
         base = self.indexer.index_for(session)
         scope, ignored = self.compare.scope, self._ignored(index)
-        if base is None or (not scope.active and not ignored):
+        separate = self.compare.tables.separates and base is not None and base.tables is not None
+        if base is None or (not scope.active and not ignored and not separate):
             return base
-        key = (session.uid, id(base), scope, ignored)
+        key = (session.uid, id(base), scope, ignored, separate)
         if key not in self._scoped:
             if len(self._scoped) > 40:
                 self._scoped.clear()
             geometry = self._geometry_for(index) if scope.active else []
-            self._scoped[key] = scoped_index(base, scope, geometry, ignored)
+            source = WithoutTables(base) if separate else base   # texto das tabelas fora do fluxo
+            self._scoped[key] = scoped_index(source, scope, geometry, ignored) if scope.active or ignored \
+                else source
         return self._scoped[key]
+
+    def _report_tables(self) -> Optional[TableOptions]:
+        return self.compare.tables if self.compare.tables.mode == CELLS else None
 
     def _compare_fingerprint(self, index: int) -> Optional[str]:
         """Identifica o PDF no cache da comparação (muda se mudam as páginas ignoradas)."""
@@ -2601,7 +2618,7 @@ class MainWindow(QMainWindow):
         if ia is None or ib is None or not ia.complete or not ib.complete:
             return None
         context = (self._compare_fingerprint(a), self._compare_fingerprint(b), self.indexer.ocr_enabled,
-                   self.indexer.ocr_language, self.compare.scope.key())
+                   self.indexer.ocr_language, self.compare.scope.key(), self.compare.tables.separates)
         return self.alignment.pair_match(ia, ib, context)
 
     def toggle_content_align(self) -> None:
@@ -3212,7 +3229,7 @@ class MainWindow(QMainWindow):
             ia, ib = self.compare_index(a), self.compare_index(b)
             pairs.append(PairReport(self.sessions[a].name, self.sessions[b].name,
                                     report_entries(ia, ib, sync=self._sync_points().get((a, b)),
-                                                   text=self.compare.text)))
+                                                   text=self.compare.text, tables=self._report_tables())))
         if self.chain_mode:
             mode = tr("Em cadeia (cada PDF com o anterior)")
         else:

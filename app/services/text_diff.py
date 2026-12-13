@@ -205,12 +205,14 @@ def diff_pair(
     other_pages: Optional[PageRange] = None,
     sync: Optional[Sequence[SyncPoint]] = None,
     text: Optional[TextOptions] = None,
+    tables=None,
 ) -> Tuple[List[DiffMark], List[DiffMark]]:
     """Diferenças entre dois documentos: (marcas na referência, marcas no outro).
 
     Com `ref_pages` / `other_pages`, compara só esses intervalos (comparação em lotes).
     Com `sync`, compara separadamente os pedaços entre os pontos alinhados pelo usuário.
     `text` (se dado) substitui `case_sensitive` e `ignore_accents`.
+    `tables` (`tables.TableOptions`): no modo célula a célula, as tabelas são comparadas à parte.
     """
     options = _options(text, case_sensitive, ignore_accents)
     wa, la = _words(ref, options, ref_pages)
@@ -221,12 +223,22 @@ def diff_pair(
         _diff_words(wa, a0, a1, wb, b0, b1, ranges_a, ranges_b)
     level = options.mark_level
     if level == MARK_CHAR:
-        return _char_marks(wa, wb, ranges_a, ranges_b)
-    if level in (MARK_SENTENCE, MARK_PARAGRAPH):
-        ranges_a = _widen(ranges_a, _groups(wa, la, level))
-        ranges_b = _widen(ranges_b, _groups(wb, lb, level))
-    return ([m for s, e, kind, _ in ranges_a for m in _marks(wa, s, e, kind)],
-            [m for s, e, kind, _ in ranges_b for m in _marks(wb, s, e, kind)])
+        marks_a, marks_b = _char_marks(wa, wb, ranges_a, ranges_b)
+    else:
+        if level in (MARK_SENTENCE, MARK_PARAGRAPH):
+            ranges_a = _widen(ranges_a, _groups(wa, la, level))
+            ranges_b = _widen(ranges_b, _groups(wb, lb, level))
+        marks_a = [m for s, e, kind, _ in ranges_a for m in _marks(wa, s, e, kind)]
+        marks_b = [m for s, e, kind, _ in ranges_b for m in _marks(wb, s, e, kind)]
+    if tables is not None:
+        from app.services.tables import table_changes
+
+        for change in table_changes(ref, other, tables, options, ref_pages, other_pages):
+            if change.rects_a:
+                marks_a.append(DiffMark(change.page_a, change.rects_a, change.kind))
+            if change.rects_b:
+                marks_b.append(DiffMark(change.page_b, change.rects_b, change.kind))
+    return marks_a, marks_b
 
 
 # trecho de palavras marcado: (início, fim, tipo, início do trecho correspondente no outro PDF, se as
@@ -407,7 +419,7 @@ def _page_at(words: Sequence[_Word], start: int, end: int) -> Optional[int]:
 
 def report_entries(ref: DocumentIndex, other: DocumentIndex, case_sensitive: bool = True,
                    ignore_accents: bool = False, sync: Optional[Sequence[SyncPoint]] = None,
-                   text: Optional[TextOptions] = None) -> List[ReportEntry]:
+                   text: Optional[TextOptions] = None, tables=None) -> List[ReportEntry]:
     """Lista legível das mudanças entre dois documentos inteiros (mesmo método de diff_pair)."""
     options = _options(text, case_sensitive, ignore_accents)
     wa, la = _words(ref, options)
@@ -427,6 +439,11 @@ def report_entries(ref: DocumentIndex, other: DocumentIndex, case_sensitive: boo
             kind = {"replace": CHANGED, "delete": REMOVED, "insert": ADDED}[op]
             entries.append(ReportEntry(kind, _page_at(wa, a0 + x1, a0 + x2), _text(wa, a0 + x1, a0 + x2),
                                        _page_at(wb, b0 + y1, b0 + y2), _text(wb, b0 + y1, b0 + y2)))
+    if tables is not None:
+        from app.services.tables import table_changes
+
+        changes = table_changes(ref, other, tables, options)
+        entries += [ReportEntry(c.kind, c.page_a, c.text_a, c.page_b, c.text_b) for c in changes]
     return entries
 
 
