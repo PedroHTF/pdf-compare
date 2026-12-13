@@ -16,7 +16,8 @@ correspondente do b — a comparação segue o alinhamento do usuário.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, fields
 from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -29,6 +30,63 @@ CHANGED = "changed"   # palavra trocada
 # Acima disso (palavras x palavras) um trecho é marcado inteiro como alterado,
 # para não travar a interface com documentos completamente diferentes.
 MAX_WORD_PAIRS = 4_000_000
+
+
+@dataclass(frozen=True)
+class TextOptions:
+    """O que conta como diferença na comparação de texto (Configurações › Alinhamento e comparação).
+
+    Os padrões são o comportamento das versões anteriores.
+    """
+
+    case_sensitive: bool = True         # "Contrato" e "contrato" são diferentes
+    ignore_accents: bool = False        # "ação" e "acao" são iguais
+    ignore_punctuation: bool = True     # pontuação nas pontas das palavras não conta ("prazo," = "prazo")
+    ignore_number_format: bool = False  # "1.000,00" = "1000" = "1,000.00"
+
+    def key(self) -> str:
+        """Texto curto que identifica as opções (vazio = padrão, para manter o cache antigo)."""
+        if self == DEFAULT_TEXT:
+            return ""
+        return "txt=" + "".join(str(int(getattr(self, f.name))) for f in fields(self))
+
+
+DEFAULT_TEXT = TextOptions()
+_NUMBER = re.compile(r"^[-+]?\(?[$€£R]*\$?\d[\d.,\s]*\d?%?\)?$")
+
+
+def number_key(word: str) -> str:
+    """Forma única de um número: sem separador de milhar e sem zeros decimais inúteis.
+
+    O último "." ou "," seguido de 1 ou 2 algarismos é a vírgula decimal;
+    os outros são separadores de milhar ("1.000,50" = "1,000.50" = "1000.5").
+    """
+    if not _NUMBER.match(word):
+        return word
+    digits = re.sub(r"[^\d.,]", "", word)
+    sign = "-" if word.lstrip("($€£R").startswith("-") or word.startswith("(") else ""
+    match = re.search(r"[.,](\d{1,2})$", digits)
+    if match:
+        whole, decimals = digits[:match.start()], match.group(1).rstrip("0")
+    else:
+        whole, decimals = digits, ""
+    whole = re.sub(r"[.,]", "", whole).lstrip("0") or "0"
+    suffix = "%" if word.rstrip(")").endswith("%") else ""
+    return f"{sign}{whole}{'.' + decimals if decimals else ''}{suffix}"
+
+
+def _norm(token, options: TextOptions) -> str:
+    text = token.text if options.ignore_punctuation else (token.raw or token.text)
+    text = fold(text, options.case_sensitive, options.ignore_accents)
+    if options.ignore_number_format:
+        text = number_key(text)
+    return text
+
+
+def _options(text: Optional[TextOptions], case_sensitive: bool, ignore_accents: bool) -> TextOptions:
+    if text is not None:
+        return text
+    return TextOptions(case_sensitive=case_sensitive, ignore_accents=ignore_accents)
 
 
 @dataclass(frozen=True)
@@ -49,7 +107,7 @@ class _Word:
 PageRange = Tuple[int, int]   # páginas [início, fim)
 
 
-def _words(index: DocumentIndex, case_sensitive: bool, ignore_accents: bool,
+def _words(index: DocumentIndex, options: TextOptions,
            pages: Optional[PageRange] = None) -> Tuple[List[_Word], List[Tuple[int, int]]]:
     """Palavras do documento (ou do intervalo de páginas) e os intervalos [início, fim) de cada linha."""
     words: List[_Word] = []
@@ -64,7 +122,7 @@ def _words(index: DocumentIndex, case_sensitive: bool, ignore_accents: bool,
                 lines.append((start, len(words)))
                 start = len(words)
             last_line = token.line
-            words.append(_Word(page_no, fold(token.text, case_sensitive, ignore_accents), tuple(token.rects),
+            words.append(_Word(page_no, _norm(token, options), tuple(token.rects),
                                token.raw or token.text))
         if len(words) > start:
             lines.append((start, len(words)))
@@ -137,14 +195,17 @@ def diff_pair(
     ref_pages: Optional[PageRange] = None,
     other_pages: Optional[PageRange] = None,
     sync: Optional[Sequence[SyncPoint]] = None,
+    text: Optional[TextOptions] = None,
 ) -> Tuple[List[DiffMark], List[DiffMark]]:
     """Diferenças entre dois documentos: (marcas na referência, marcas no outro).
 
     Com `ref_pages` / `other_pages`, compara só esses intervalos (comparação em lotes).
     Com `sync`, compara separadamente os pedaços entre os pontos alinhados pelo usuário.
+    `text` (se dado) substitui `case_sensitive` e `ignore_accents`.
     """
-    wa, la = _words(ref, case_sensitive, ignore_accents, ref_pages)
-    wb, lb = _words(other, case_sensitive, ignore_accents, other_pages)
+    options = _options(text, case_sensitive, ignore_accents)
+    wa, la = _words(ref, options, ref_pages)
+    wb, lb = _words(other, options, other_pages)
     marks_a: List[DiffMark] = []
     marks_b: List[DiffMark] = []
     for a0, a1, b0, b1 in _changed_ranges(wa, la, wb, lb, sync):
@@ -251,10 +312,12 @@ def _page_at(words: Sequence[_Word], start: int, end: int) -> Optional[int]:
 
 
 def report_entries(ref: DocumentIndex, other: DocumentIndex, case_sensitive: bool = True,
-                   ignore_accents: bool = False, sync: Optional[Sequence[SyncPoint]] = None) -> List[ReportEntry]:
+                   ignore_accents: bool = False, sync: Optional[Sequence[SyncPoint]] = None,
+                   text: Optional[TextOptions] = None) -> List[ReportEntry]:
     """Lista legível das mudanças entre dois documentos inteiros (mesmo método de diff_pair)."""
-    wa, la = _words(ref, case_sensitive, ignore_accents)
-    wb, lb = _words(other, case_sensitive, ignore_accents)
+    options = _options(text, case_sensitive, ignore_accents)
+    wa, la = _words(ref, options)
+    wb, lb = _words(other, options)
     entries: List[ReportEntry] = []
     for a0, a1, b0, b1 in _changed_ranges(wa, la, wb, lb, sync):
         if a0 == a1 or b0 == b1 or (a1 - a0) * (b1 - b0) > MAX_WORD_PAIRS:

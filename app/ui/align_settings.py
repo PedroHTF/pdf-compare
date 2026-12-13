@@ -1,0 +1,327 @@
+"""Aba "Alinhamento e comparação" das Configurações: perfis e cada opção do alinhamento e do texto."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import List, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.i18n import tr
+from app.services.compare_profiles import (
+    BUILTIN,
+    CONTRACTS,
+    CUSTOM,
+    DEFAULT_PROFILE,
+    MIN_SIMILARITY,
+    SCANNED,
+    TABLES,
+    ComparisonProfile,
+    ProfileStore,
+    matching_profile,
+)
+from app.services.content_align import DEFAULT_OPTIONS
+from app.services.text_diff import TextOptions
+
+
+def profile_label(name: str) -> str:
+    labels = {
+        DEFAULT_PROFILE: tr("Padrão"),
+        CONTRACTS: tr("Contratos"),
+        TABLES: tr("Tabelas e relatórios financeiros"),
+        SCANNED: tr("PDFs escaneados (OCR)"),
+        CUSTOM: tr("Personalizado"),
+    }
+    return labels.get(name, name)
+
+
+class _MemorySettings(dict):
+    def value(self, key, default=None):
+        return self.get(key, default)
+
+    def setValue(self, key, value):   # noqa: N802 (mesma interface do QSettings)
+        self[key] = value
+
+
+def _muted(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("muted")
+    label.setWordWrap(True)
+    return label
+
+
+class AlignSettingsTab(QScrollArea):
+    """Mostra um `ComparisonProfile`; `profile()` devolve o que está na tela."""
+
+    def __init__(self, profile: ComparisonProfile, content_align: Optional[bool] = None,
+                 store: Optional[ProfileStore] = None, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.store = store or ProfileStore(_MemorySettings())
+        self._loading = False
+        self._hidden_align = profile.align       # opções que não têm controle na tela são mantidas
+        self.setWidgetResizable(True)
+        self.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(self._profile_group())
+        layout.addWidget(self._align_group(content_align))
+        layout.addWidget(self._paragraph_group())
+        layout.addWidget(self._text_group())
+        self.advanced_check = QCheckBox(tr("Mostrar opções avançadas (desempenho)"))
+        layout.addWidget(self.advanced_check)
+        self.advanced = self._advanced_group()
+        self.advanced.setVisible(False)
+        self.advanced_check.toggled.connect(self.advanced.setVisible)
+        layout.addWidget(self.advanced)
+        reset = QPushButton(tr("Restaurar padrão"))
+        reset.clicked.connect(lambda: self.show_profile(BUILTIN[DEFAULT_PROFILE]))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(reset)
+        layout.addLayout(row)
+        layout.addStretch(1)
+        self.setWidget(page)
+        for widget in self._option_widgets():
+            signal = widget.toggled if isinstance(widget, QCheckBox) else widget.valueChanged
+            signal.connect(self._option_changed)
+        self.detect_moves_check.toggled.connect(self.min_moved_spin.setEnabled)
+        self._fill_profiles()
+        self.show_profile(profile)
+
+    # --- grupos ----------------------------------------------------------------------
+    def _profile_group(self) -> QGroupBox:
+        box = QGroupBox(tr("Perfil"))
+        form = QFormLayout(box)
+        self.profile_combo = QComboBox()
+        self.profile_combo.activated.connect(self._profile_chosen)
+        self.save_button = QPushButton(tr("Salvar como…"))
+        self.save_button.clicked.connect(self.save_profile)
+        self.delete_button = QPushButton(tr("Excluir"))
+        self.delete_button.clicked.connect(self.delete_profile)
+        row = QHBoxLayout()
+        row.addWidget(self.profile_combo, 1)
+        row.addWidget(self.save_button)
+        row.addWidget(self.delete_button)
+        form.addRow(tr("Usar o perfil"), row)
+        form.addRow(_muted(tr("Um perfil guarda todas as opções desta aba. A sessão salva (.pdfcompare) guarda o "
+                              "perfil em uso.")))
+        return box
+
+    def _align_group(self, content_align: Optional[bool]) -> QGroupBox:
+        box = QGroupBox(tr("Alinhamento por conteúdo"))
+        form = QFormLayout(box)
+        self._content_align = content_align
+        self.content_align_check = QCheckBox(tr("Alinhar por conteúdo (Ctrl+Shift+L)"))
+        self.content_align_check.setChecked(bool(content_align))
+        self.content_align_check.setVisible(content_align is not None)
+        form.addRow(self.content_align_check)
+        self.similarity_spin = QSpinBox()
+        self.similarity_spin.setRange(MIN_SIMILARITY, 100)
+        self.similarity_spin.setSuffix(" %")
+        self.similarity_spin.setToolTip(tr("Alinhar por conteúdo: dois parágrafos são considerados o mesmo "
+                                           "(em ordem ou movido) a partir desta semelhança, palavra por palavra. "
+                                           "Mais baixo: acha parágrafos mais alterados, com mais risco de engano."))
+        form.addRow(tr("Semelhança mínima entre parágrafos"), self.similarity_spin)
+        self.gap_spin = QSpinBox()
+        self.gap_spin.setRange(0, 100)
+        self.gap_spin.setSuffix(tr(" % da semelhança mínima"))
+        self.gap_spin.setToolTip(tr("Entre dois parágrafos já pareados, os que sobraram são pareados pela ordem "
+                                    "com um limite menor. 100% = o mesmo limite."))
+        form.addRow(tr("Entre parágrafos já pareados"), self.gap_spin)
+        self.short_spin = QSpinBox()
+        self.short_spin.setRange(1, 50)
+        self.short_spin.setSuffix(tr(" palavras"))
+        self.short_spin.setToolTip(tr("Parágrafos com menos palavras (títulos) só são pareados se forem iguais"))
+        form.addRow(tr("Títulos: exigir texto igual abaixo de"), self.short_spin)
+        self.split_merge_check = QCheckBox(tr("Aceitar parágrafo dividido em dois ou dois juntados em um"))
+        form.addRow(self.split_merge_check)
+        self.detect_moves_check = QCheckBox(tr("Detectar parágrafos movidos"))
+        form.addRow(self.detect_moves_check)
+        self.min_moved_spin = QSpinBox()
+        self.min_moved_spin.setRange(1, 500)
+        self.min_moved_spin.setSuffix(tr(" palavras"))
+        form.addRow(tr("Tamanho mínimo de um parágrafo movido"), self.min_moved_spin)
+        self.repeats_spin = QSpinBox()
+        self.repeats_spin.setRange(1, 10000)
+        self.repeats_spin.setSuffix(tr(" vezes"))
+        self.repeats_spin.setToolTip(tr("Texto padrão repetido mais vezes que isso (ex.: \"Em branco\") não é usado "
+                                        "para alinhar"))
+        form.addRow(tr("Ignorar texto repetido mais de"), self.repeats_spin)
+        return box
+
+    def _paragraph_group(self) -> QGroupBox:
+        box = QGroupBox(tr("Como separar parágrafos"))
+        form = QFormLayout(box)
+        self.spacing_check = QCheckBox(tr("Espaço entre linhas maior que o normal"))
+        self.indent_check = QCheckBox(tr("Recuo na primeira linha"))
+        self.short_line_check = QCheckBox(tr("Linha anterior curta (fim de parágrafo justificado)"))
+        self.list_check = QCheckBox(tr("Itens de lista (a), 1., •)"))
+        self.sentence_check = QCheckBox(tr("Recuo, linha curta e item só separam depois de um fim de frase"))
+        self.join_pages_check = QCheckBox(tr("Juntar o parágrafo cortado pela quebra de página"))
+        for check in (self.spacing_check, self.indent_check, self.short_line_check, self.list_check,
+                      self.sentence_check, self.join_pages_check):
+            form.addRow(check)
+        self.max_lines_spin = QSpinBox()
+        self.max_lines_spin.setRange(1, 1000)
+        self.max_lines_spin.setSuffix(tr(" linhas"))
+        self.max_lines_spin.setToolTip(tr("Parágrafos maiores são divididos (texto corrido sem espaçamento)"))
+        form.addRow(tr("Tamanho máximo de um parágrafo"), self.max_lines_spin)
+        return box
+
+    def _text_group(self) -> QGroupBox:
+        box = QGroupBox(tr("Comparação de texto: o que não conta como diferença"))
+        form = QFormLayout(box)
+        self.case_check = QCheckBox(tr("Maiúsculas e minúsculas"))
+        self.accents_check = QCheckBox(tr("Acentos"))
+        self.punctuation_check = QCheckBox(tr("Pontuação nas pontas das palavras"))
+        self.numbers_check = QCheckBox(tr("Formato dos números (1.000,00 = 1000 = 1,000.00)"))
+        for check in (self.case_check, self.accents_check, self.punctuation_check, self.numbers_check):
+            form.addRow(check)
+        form.addRow(_muted(tr("A palavra hifenizada no fim da linha sempre é juntada.")))
+        return box
+
+    def _advanced_group(self) -> QGroupBox:
+        box = QGroupBox(tr("Avançado"))
+        form = QFormLayout(box)
+        self.candidates_spin = QSpinBox()
+        self.candidates_spin.setRange(1, 100)
+        form.addRow(tr("Candidatos guardados por parágrafo"), self.candidates_spin)
+        self.gap_cells_spin = QSpinBox()
+        self.gap_cells_spin.setRange(1, 1_000_000)
+        self.gap_cells_spin.setSingleStep(100)
+        self.gap_cells_spin.setToolTip(tr("Trechos maiores entre parágrafos pareados são comparados linha a linha"))
+        form.addRow(tr("Limite do trecho entre pares"), self.gap_cells_spin)
+        self.leftover_spin = QSpinBox()
+        self.leftover_spin.setRange(1, 10_000_000)
+        self.leftover_spin.setSingleStep(1000)
+        self.leftover_spin.setToolTip(tr("Acima disso, as páginas que sobraram são pareadas só pela ordem"))
+        form.addRow(tr("Limite das páginas que sobraram"), self.leftover_spin)
+        form.addRow(_muted(tr("Valores maiores acham mais correspondências em documentos longos, mas demoram mais.")))
+        return box
+
+    def _option_widgets(self) -> List[QWidget]:
+        return [self.similarity_spin, self.gap_spin, self.short_spin, self.split_merge_check,
+                self.detect_moves_check, self.min_moved_spin, self.repeats_spin, self.spacing_check,
+                self.indent_check, self.short_line_check, self.list_check, self.sentence_check,
+                self.join_pages_check, self.max_lines_spin, self.case_check, self.accents_check,
+                self.punctuation_check, self.numbers_check, self.candidates_spin, self.gap_cells_spin,
+                self.leftover_spin]
+
+    # --- perfis ------------------------------------------------------------------------
+    def _fill_profiles(self) -> None:
+        self.profile_combo.clear()
+        for name in BUILTIN:
+            self.profile_combo.addItem(profile_label(name), name)
+        for profile in self.store.user_profiles():
+            self.profile_combo.addItem(profile.name, profile.name)
+        self.profile_combo.addItem(profile_label(CUSTOM), CUSTOM)
+
+    def _select(self, name: str) -> None:
+        self.profile_combo.setCurrentIndex(max(self.profile_combo.findData(name), 0))
+        self.delete_button.setEnabled(bool(name) and name not in BUILTIN)
+
+    def _profile_chosen(self) -> None:
+        name = self.profile_combo.currentData()
+        profile = self.store.get(name) if name else None
+        if profile is not None:
+            self.show_profile(profile)
+        else:
+            self._select(CUSTOM)
+
+    def _option_changed(self) -> None:
+        if not self._loading:
+            self._select(matching_profile(replace(self.profile(), name=self.profile_combo.currentData() or ""),
+                                          self.store))
+
+    def save_profile(self) -> None:
+        current = self.profile_combo.currentData()
+        start = current if current and current not in BUILTIN else ""
+        name, ok = QInputDialog.getText(self, tr("Salvar perfil"), tr("Nome do perfil:"), text=start)
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in BUILTIN or name in {profile_label(n) for n in BUILTIN} | {profile_label(CUSTOM)}:
+            QMessageBox.warning(self, tr("Salvar perfil"), tr("Esse nome é de um perfil pronto. Escolha outro."))
+            return
+        self.store.save(replace(self.profile(), name=name))
+        self._fill_profiles()
+        self._select(name)
+
+    def delete_profile(self) -> None:
+        name = self.profile_combo.currentData()
+        if name and name not in BUILTIN:
+            self.store.delete(name)
+            self._fill_profiles()
+            self._select(CUSTOM)
+
+    # --- valores -----------------------------------------------------------------------
+    def show_profile(self, profile: ComparisonProfile) -> None:
+        a, t = profile.align, profile.text
+        self._hidden_align = a
+        self._loading = True
+        try:
+            self.similarity_spin.setValue(profile.similarity)
+            self.gap_spin.setValue(round(a.gap_factor * 100))
+            self.short_spin.setValue(a.short_words)
+            self.split_merge_check.setChecked(a.allow_split_merge)
+            self.detect_moves_check.setChecked(a.detect_moves)
+            self.min_moved_spin.setValue(a.min_moved_words)
+            self.min_moved_spin.setEnabled(a.detect_moves)
+            self.repeats_spin.setValue(a.max_repeats)
+            self.spacing_check.setChecked(a.split_spacing)
+            self.indent_check.setChecked(a.split_indent)
+            self.short_line_check.setChecked(a.split_short_line)
+            self.list_check.setChecked(a.split_list_items)
+            self.sentence_check.setChecked(a.require_sentence_end)
+            self.join_pages_check.setChecked(a.join_pages)
+            self.max_lines_spin.setValue(a.max_paragraph_lines)
+            self.case_check.setChecked(not t.case_sensitive)
+            self.accents_check.setChecked(t.ignore_accents)
+            self.punctuation_check.setChecked(t.ignore_punctuation)
+            self.numbers_check.setChecked(t.ignore_number_format)
+            self.candidates_spin.setValue(a.candidates)
+            self.gap_cells_spin.setValue(a.gap_cells)
+            self.leftover_spin.setValue(a.max_leftover_cells)
+        finally:
+            self._loading = False
+        self._select(matching_profile(profile, self.store))
+
+    def profile(self) -> ComparisonProfile:
+        align = replace(
+            self._hidden_align,
+            gap_factor=self.gap_spin.value() / 100, short_words=self.short_spin.value(),
+            allow_split_merge=self.split_merge_check.isChecked(), detect_moves=self.detect_moves_check.isChecked(),
+            min_moved_words=self.min_moved_spin.value(), max_repeats=self.repeats_spin.value(),
+            split_spacing=self.spacing_check.isChecked(), split_indent=self.indent_check.isChecked(),
+            split_short_line=self.short_line_check.isChecked(), split_list_items=self.list_check.isChecked(),
+            require_sentence_end=self.sentence_check.isChecked(), join_pages=self.join_pages_check.isChecked(),
+            max_paragraph_lines=self.max_lines_spin.value(), candidates=self.candidates_spin.value(),
+            gap_cells=self.gap_cells_spin.value(), max_leftover_cells=self.leftover_spin.value(),
+            threshold=DEFAULT_OPTIONS.threshold,
+        )
+        text = TextOptions(case_sensitive=not self.case_check.isChecked(),
+                           ignore_accents=self.accents_check.isChecked(),
+                           ignore_punctuation=self.punctuation_check.isChecked(),
+                           ignore_number_format=self.numbers_check.isChecked())
+        return ComparisonProfile(self.profile_combo.currentData() or CUSTOM, self.similarity_spin.value(),
+                                 align, text)
+
+    def content_align(self) -> Optional[bool]:
+        """Alinhar por conteúdo ligado/desligado (None: a janela não informou, não muda)."""
+        return self.content_align_check.isChecked() if self._content_align is not None else None

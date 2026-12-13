@@ -66,6 +66,7 @@ from app.services.compare_scope import (
     scoped_index,
 )
 from app.services.alignment import AlignmentEngine
+from app.services.compare_profiles import ComparisonProfile, ProfileStore
 from app.services.content_align import (
     AlignmentStore,
     Move,
@@ -182,6 +183,7 @@ class MainWindow(QMainWindow):
         self._annot_keys: Dict[int, Optional[str]] = {}
         self.tool = TOOL_NONE
         self.prefs = Preferences(self.settings)
+        self.profiles = ProfileStore(self.settings)   # perfis de comparação salvos pelo usuário
         set_diff_colors(self.prefs.diff_colors())
         self.mark_style: MarkStyle = self.prefs.mark_style()
         self.stamp = stamp_label(am.STAMPS[0])
@@ -1597,7 +1599,8 @@ class MainWindow(QMainWindow):
             self.save_session_to(path)
 
     def save_session_to(self, path) -> Optional[Path]:
-        data = SessionData([SessionFile(s.path, s.offset) for s in self.sessions], self.nav.current, self.zoom_mode)
+        data = SessionData([SessionFile(s.path, s.offset) for s in self.sessions], self.nav.current, self.zoom_mode,
+                           self.compare.comparison_profile.to_dict())
         try:
             saved = save_session(path, data)
         except SessionError as exc:
@@ -1621,6 +1624,8 @@ class MainWindow(QMainWindow):
             self._notify("warning", tr("Sessão não aberta"), str(exc))
             return
         self.close_all()
+        if data.comparison:   # reabre com as mesmas opções de alinhamento e comparação
+            self.set_compare_settings(self.compare.with_profile(ComparisonProfile.from_dict(data.comparison)))
         self.add_files([f.path for f in data.files])
         offsets = {str(f.path.resolve()): f.offset for f in data.files}
         for session in self.sessions:
@@ -1966,10 +1971,11 @@ class MainWindow(QMainWindow):
         langs = ", ".join(ocr.installed_languages(tessdata)) or tr("nenhum (Tesseract não encontrado)")
         values = SettingsValues(str(self.settings.value("app/language", language())), self.ocr_language(),
                                 self.prefs.diff_colors(), self.mark_style, self.compare, self.updates_enabled(),
-                                self.wheel_notches())
+                                self.wheel_notches(), self.act_content_align.isChecked())
         dialog = SettingsDialog(values, tr("Idiomas instalados: {langs}. Use + para combinar (ex.: eng+por).",
                                            langs=langs), self,
-                                cache_info=self.cache_summary, clear_cache=self.clear_diff_cache)
+                                cache_info=self.cache_summary, clear_cache=self.clear_diff_cache,
+                                profiles=self.profiles)
         if dialog.exec():
             self.apply_settings(dialog.values())
 
@@ -1996,6 +2002,10 @@ class MainWindow(QMainWindow):
             pane.mark_style = values.mark_style
             pane.invalidate()
         self.set_compare_settings(values.compare)
+        content_align = getattr(values, "content_align", None)
+        if content_align is not None and content_align != self.act_content_align.isChecked():
+            self.act_content_align.setChecked(content_align)
+            self.toggle_content_align()
         self.refresh()
         if values.language != str(self.settings.value("app/language", language())):
             self.set_ui_language(values.language)
@@ -2052,7 +2062,7 @@ class MainWindow(QMainWindow):
         offsets = self._alignment_key()
         return (tuple(s.uid for s in self.sessions), tuple(id(i) for i in indexes),
                 self.compare.batch_size, offsets, self.indexer.ocr_enabled, self.indexer.ocr_language,
-                self.chain_mode, self.reference_index(), self.compare.scope.key(),
+                self.chain_mode, self.reference_index(), self.compare.scope.key(), self.compare.text,
                 tuple(self._ignored(i) for i in range(len(self.sessions))), repr(self._sync_points()),
                 self._shown_pages() if self.compare.page_only else None)
 
@@ -2097,7 +2107,7 @@ class MainWindow(QMainWindow):
                                               self.compare.batch_size, primary)
             self.runner.configure(indexes, keys, offsets, self.compare.batch_size, options,
                                   pairs=self.comparison_pairs(), primary=primary, batches=plan,
-                                  sync=self._sync_points())
+                                  sync=self._sync_points(), text=self.compare.text)
             self._batch_signature = signature
             self.nav.clear_diffs()
             if self.compare.next_mode != NEXT_AUTO and self.runner.batches:
@@ -3201,7 +3211,8 @@ class MainWindow(QMainWindow):
         for a, b in self.comparison_pairs():
             ia, ib = self.compare_index(a), self.compare_index(b)
             pairs.append(PairReport(self.sessions[a].name, self.sessions[b].name,
-                                    report_entries(ia, ib, sync=self._sync_points().get((a, b)))))
+                                    report_entries(ia, ib, sync=self._sync_points().get((a, b)),
+                                                   text=self.compare.text)))
         if self.chain_mode:
             mode = tr("Em cadeia (cada PDF com o anterior)")
         else:
