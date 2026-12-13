@@ -22,6 +22,7 @@
    ainda sobrar é página incluída (só no b) ou removida (só no a).
 
 O usuário pode fixar pares de páginas à mão (`manual`); eles têm prioridade.
+Todos os limites acima ficam em `AlignOptions` (padrões = comportamento da v0.5.0).
 Sem dependência de interface gráfica.
 """
 
@@ -31,7 +32,7 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -103,7 +104,7 @@ def _quantile(values: Sequence[float], q: float, default: float) -> float:
     return ordered[min(int(len(ordered) * q), len(ordered) - 1)] if ordered else default
 
 
-def paragraphs(lines: Sequence[Line]) -> List[Paragraph]:
+def paragraphs(lines: Sequence[Line], max_lines: int = MAX_PARAGRAPH_LINES) -> List[Paragraph]:
     """Divide as linhas em parágrafos.
 
     Começa um parágrafo novo quando o espaço até a linha anterior é bem maior
@@ -143,7 +144,7 @@ def paragraphs(lines: Sequence[Line]) -> List[Paragraph]:
             short = not full(prev)
             indent = cur.left > prev.left + 0.8 * height
             new = ended and (short or indent or bool(_LIST_ITEM.match(cur.text)))
-        if new or k - starts[-1] >= MAX_PARAGRAPH_LINES:
+        if new or k - starts[-1] >= max_lines:
             starts.append(k)
     out = []
     for s, e in zip(starts, starts[1:] + [len(lines)]):
@@ -159,6 +160,50 @@ MIN_MOVED_WORDS = 6             # parágrafos menores não são marcados como mo
 CANDIDATES = 8                  # melhores candidatos guardados por parágrafo
 MAX_REPEATS = 50                # parágrafo igual repetido mais vezes que isso não vira candidato
 GAP_CELLS = 1_600               # trechos maiores entre parágrafos pareados: comparação por linhas
+MAX_LEFTOVER_CELLS = 40_000     # páginas que sobraram (a x b) acima disso: pareadas só pela ordem
+MIN_THRESHOLD = 0.3
+
+
+@dataclass(frozen=True)
+class AlignOptions:
+    """Opções do alinhamento por conteúdo. Os padrões são o comportamento da v0.5.0.
+
+    Os três últimos campos são limites de desempenho (trechos grandes demais são
+    tratados de forma mais simples, para não travar com documentos longos).
+    """
+
+    threshold: float = DEFAULT_THRESHOLD        # nota mínima (0..1) para dois parágrafos serem o mesmo
+    gap_factor: float = GAP_FACTOR              # fração da nota usada entre parágrafos já pareados
+    short_words: int = SHORT_WORDS              # abaixo disso (títulos) só casa se for igual
+    min_moved_words: int = MIN_MOVED_WORDS      # tamanho mínimo de um parágrafo movido
+    max_repeats: int = MAX_REPEATS              # texto igual repetido mais que isso não vira candidato
+    max_paragraph_lines: int = MAX_PARAGRAPH_LINES
+    candidates: int = CANDIDATES
+    gap_cells: int = GAP_CELLS
+    max_leftover_cells: int = MAX_LEFTOVER_CELLS
+
+    def normalized(self) -> "AlignOptions":
+        """Valores dentro dos limites aceitos (configurações antigas ou editadas à mão)."""
+        return replace(
+            self,
+            threshold=min(max(float(self.threshold), MIN_THRESHOLD), 1.0),
+            gap_factor=min(max(float(self.gap_factor), 0.0), 1.0),
+            short_words=max(int(self.short_words), 1),
+            min_moved_words=max(int(self.min_moved_words), 1),
+            max_repeats=max(int(self.max_repeats), 1),
+            max_paragraph_lines=max(int(self.max_paragraph_lines), 1),
+            candidates=max(int(self.candidates), 1),
+            gap_cells=max(int(self.gap_cells), 1),
+            max_leftover_cells=max(int(self.max_leftover_cells), 1),
+        )
+
+    def key(self) -> str:
+        """Identifica as opções (entra na chave do cache: opção nova = alinhamento novo)."""
+        data = json.dumps(asdict(self.normalized()), sort_keys=True)
+        return hashlib.sha1(data.encode()).hexdigest()[:16]
+
+
+DEFAULT_OPTIONS = AlignOptions()
 
 
 def similarity(a: Sequence[str], b: Sequence[str]) -> float:
@@ -175,7 +220,8 @@ def _bound(x: Counter, y: Counter, nx: int, ny: int) -> float:
     return 2 * sum((x & y).values()) / (nx + ny) if nx + ny else 0.0
 
 
-def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: float) -> List[Tuple[int, int, float]]:
+def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: float,
+                options: AlignOptions = DEFAULT_OPTIONS) -> List[Tuple[int, int, float]]:
     """Pares (i, j, nota) de parágrafos com nota a partir do limite.
 
     Só são comparados parágrafos que compartilham palavras pouco frequentes
@@ -191,7 +237,7 @@ def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: flo
         if not p.words:
             continue
         exact[p.words].append(j)
-        if len(p.words) < SHORT_WORDS:
+        if len(p.words) < options.short_words:
             continue
         for w in bags[j]:
             if frequency[w] <= common:
@@ -202,9 +248,9 @@ def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: flo
         if n == 0:
             continue
         same = exact.get(p.words, ())
-        if len(same) <= MAX_REPEATS:      # iguais (texto padrão muito repetido fica para a ordem)
+        if len(same) <= options.max_repeats:      # iguais (texto padrão muito repetido fica para a ordem)
             out += [(i, j, 1.0) for j in same]
-        if n < SHORT_WORDS:
+        if n < options.short_words:
             continue
         bag = Counter(p.words)
         shared: Counter = Counter()
@@ -212,7 +258,7 @@ def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: flo
             for j in postings.get(w, ()):
                 shared[j] += 1
         found = []
-        for j, _ in shared.most_common(CANDIDATES * 4):
+        for j, _ in shared.most_common(options.candidates * 4):
             if j in same:
                 continue
             m = len(pb[j].words)
@@ -222,7 +268,7 @@ def _candidates(pa: Sequence[Paragraph], pb: Sequence[Paragraph], threshold: flo
             if score >= threshold:
                 found.append((score, j))
         found.sort(reverse=True)
-        out += [(i, j, score) for score, j in found[:CANDIDATES]]
+        out += [(i, j, score) for score, j in found[:options.candidates]]
     return out
 
 
@@ -233,7 +279,8 @@ def _words_of(ps: Sequence[Paragraph], start: int, end: int) -> Tuple[str, ...]:
     return tuple(w for p in ps[start:end] for w in p.words)
 
 
-def _gap_spans(pa, pb, i0: int, i1: int, j0: int, j1: int, low: float) -> Optional[List[Span]]:
+def _gap_spans(pa, pb, i0: int, i1: int, j0: int, j1: int, low: float,
+               max_cells: int = GAP_CELLS) -> Optional[List[Span]]:
     """Pareia em ordem os parágrafos que sobraram entre dois pares (1:1, 1:2 ou 2:1).
 
     Devolve None se o trecho for grande demais (aí a comparação é feita por linhas).
@@ -241,7 +288,7 @@ def _gap_spans(pa, pb, i0: int, i1: int, j0: int, j1: int, low: float) -> Option
     n, m = i1 - i0, j1 - j0
     if n <= 0 or m <= 0:
         return []
-    if n * m > GAP_CELLS:
+    if n * m > max_cells:
         return None
     memo: Dict[Span, float] = {}
 
@@ -335,6 +382,7 @@ class PairMatch:
     words_b: List[frozenset] = field(default_factory=list)
     moves: List[Move] = field(default_factory=list)
     paired: int = 0                                            # parágrafos do a pareados em ordem
+    options: AlignOptions = DEFAULT_OPTIONS                    # opções usadas nesta comparação
 
 
 def _page_words(lines: Sequence[Line], pages: int) -> List[frozenset]:
@@ -398,12 +446,20 @@ def _span_lines(ps: Sequence[Paragraph], start: int, end: int) -> Tuple[int, int
     return (ps[start].first, ps[end - 1].last) if start < end else (0, 0)
 
 
-def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: float = DEFAULT_THRESHOLD) -> PairMatch:
-    """Compara os dois PDFs por parágrafos (ver o início do módulo)."""
+def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: Optional[float] = None,
+                options: Optional[AlignOptions] = None) -> PairMatch:
+    """Compara os dois PDFs por parágrafos (ver o início do módulo).
+
+    `threshold`, se dado, substitui `options.threshold` (atalho usado nos testes).
+    """
+    options = options or DEFAULT_OPTIONS
+    if threshold is not None:
+        options = replace(options, threshold=threshold)
+    options = options.normalized()
+    threshold = options.threshold
     la, lb = document_lines(a), document_lines(b)
-    pa, pb = paragraphs(la), paragraphs(lb)
-    threshold = min(max(float(threshold), 0.3), 1.0)
-    candidates = _candidates(pa, pb, threshold)
+    pa, pb = paragraphs(la, options.max_paragraph_lines), paragraphs(lb, options.max_paragraph_lines)
+    candidates = _candidates(pa, pb, threshold, options)
     weights = [(i, j, score * (len(pa[i].words) + len(pb[j].words)) / 2) for i, j, score in candidates]
     chain = _increasing_subset(weights)
 
@@ -411,7 +467,7 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: float = DEFAULT_T
     by_lines: List[Span] = []      # trechos grandes demais: comparados linha a linha
     last_i = last_j = 0
     for i, j in chain + [(len(pa), len(pb))]:
-        gap = _gap_spans(pa, pb, last_i, i, last_j, j, threshold * GAP_FACTOR)
+        gap = _gap_spans(pa, pb, last_i, i, last_j, j, threshold * options.gap_factor, options.gap_cells)
         if gap is None:
             by_lines.append((last_i, i, last_j, j))
         else:
@@ -432,13 +488,14 @@ def match_lines(a: DocumentIndex, b: DocumentIndex, threshold: float = DEFAULT_T
     for i0, i1, j0, j1 in by_lines:
         _link_lines(la, lb, *_span_lines(pa, i0, i1), *_span_lines(pb, j0, j1), False, anchors, votes)
 
-    moves = _find_moves(candidates, la, lb, pa, pb, spans, free_a, free_b)
+    moves = _find_moves(candidates, la, lb, pa, pb, spans, free_a, free_b, options.min_moved_words)
     return PairMatch(a.page_count, b.page_count, sorted(anchors), votes,
                      _page_words(la, a.page_count), _page_words(lb, b.page_count), moves,
-                     sum(i1 - i0 for i0, i1, _, _ in spans))
+                     sum(i1 - i0 for i0, i1, _, _ in spans), options)
 
 
-def _find_moves(candidates, la, lb, pa, pb, spans: Sequence[Span], free_a: Set[int], free_b: Set[int]) -> List[Move]:
+def _find_moves(candidates, la, lb, pa, pb, spans: Sequence[Span], free_a: Set[int], free_b: Set[int],
+                min_words: int = MIN_MOVED_WORDS) -> List[Move]:
     """Candidatos que sobraram fora de ordem e são inconfundíveis (cada um só se parece com o outro)."""
     per_a = Counter(i for i, _, _ in candidates)
     per_b = Counter(j for _, j, _ in candidates)
@@ -446,7 +503,7 @@ def _find_moves(candidates, la, lb, pa, pb, spans: Sequence[Span], free_a: Set[i
     for i, j, score in sorted(candidates, key=lambda c: -c[2] * (len(pa[c[0]].words) + len(pb[c[1]].words))):
         if i not in free_a or j not in free_b or per_a[i] != 1 or per_b[j] != 1:
             continue
-        if min(len(pa[i].words), len(pb[j].words)) < MIN_MOVED_WORDS:
+        if min(len(pa[i].words), len(pb[j].words)) < min_words:
             continue
         free_a.discard(i)
         free_b.discard(j)
@@ -483,9 +540,6 @@ def _similarity(x: frozenset, y: frozenset) -> float:
     return len(x & y) / len(x | y)
 
 
-MAX_LEFTOVER_CELLS = 40_000
-
-
 def _pair_leftovers(match: PairMatch, left_a: List[int], left_b: List[int]) -> List[PagePair]:
     """Pareia as páginas que sobraram entre duas âncoras, em ordem, pela semelhança.
 
@@ -493,7 +547,7 @@ def _pair_leftovers(match: PairMatch, left_a: List[int], left_b: List[int]) -> L
     ainda são pareadas na ordem (como antes de existir o alinhamento).
     """
     n, m = len(left_a), len(left_b)
-    if n == 0 or m == 0 or n * m > MAX_LEFTOVER_CELLS or not (match.words_a and match.words_b):
+    if n == 0 or m == 0 or n * m > match.options.max_leftover_cells or not (match.words_a and match.words_b):
         k = min(n, m)
         return [(left_a[i], left_b[i]) for i in range(k)] + [(p, None) for p in left_a[k:]] \
             + [(None, p) for p in left_b[k:]]

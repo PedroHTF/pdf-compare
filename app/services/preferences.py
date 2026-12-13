@@ -11,6 +11,7 @@ from typing import Dict, Optional, Tuple
 
 from app.services.annotations import HIGHLIGHT_COLOR, SHAPE_COLOR, Color
 from app.services.compare_scope import MAX_ZONE, CompareScope
+from app.services.content_align import AlignOptions
 from app.services.diff_batches import DEFAULT_BATCH_SIZE, DEFAULT_RETENTION_DAYS
 from app.services.text_diff import ADDED, CHANGED, REMOVED
 from app.services.visual_diff import DEFAULT_SENSITIVITY, VISUAL
@@ -87,6 +88,11 @@ class CompareSettings:
         if self.sides:
             return CompareScope(self.header, self.footer, self.left, self.right)
         return CompareScope(self.header, self.footer)
+
+    @property
+    def align_options(self) -> AlignOptions:
+        """Opções do alinhamento por conteúdo (as que ainda não estão na tela ficam no padrão)."""
+        return AlignOptions(threshold=self.align_similarity / 100).normalized()
 
 
 DEFAULT_COMPARE = CompareSettings()

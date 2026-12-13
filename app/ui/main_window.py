@@ -65,15 +65,13 @@ from app.services.compare_scope import (
     parse_pages,
     scoped_index,
 )
+from app.services.alignment import AlignmentEngine
 from app.services.content_align import (
     AlignmentStore,
     Move,
     PairMatch,
-    align_pages,
-    build_rows,
     combined_anchors,
     document_lines,
-    match_lines,
     rows_key,
 )
 from app.services.report import PairReport, make_report, write_report
@@ -202,8 +200,8 @@ class MainWindow(QMainWindow):
         self._batch_signature: Optional[tuple] = None
         self._current_batch = 0
         self._jump_to_first_diff = False
-        self.align_store = AlignmentStore(self.data_dir / "alinhamentos")
-        self._matches: Dict[tuple, PairMatch] = {}   # comparação de linhas por par de PDFs (em memória)
+        # alinhamento por conteúdo: opções, comparações em memória e ajustes manuais (em disco)
+        self.alignment = AlignmentEngine(self.data_dir / "alinhamentos", self.compare.align_options)
         self._moved: List[Tuple[int, Move]] = []     # parágrafos movidos: (PDF comparado com a referência, Move)
         self._moved_dialog: Optional[MovedDialog] = None
         self.ignored_pages = IgnoredPagesStore(self.data_dir / "paginas_ignoradas.json")
@@ -211,7 +209,6 @@ class MainWindow(QMainWindow):
         self._geometry: Dict[int, list] = {}         # geometria das páginas por PDF (uid)
         self._page_only_pages: Optional[tuple] = None   # páginas comparadas em "só a página atual"
         self._bands_detected_for: Optional[tuple] = None   # PDFs em que o cabeçalho/rodapé já foi detectado
-        self._align_version = 0                     # muda a cada ajuste manual (espaços, trechos)
         self._layouts_key: Optional[tuple] = None
         self._layouts: List[StripLayout] = []
         self._heights: Dict[int, List[float]] = {}  # alturas das páginas por PDF (uid)
@@ -976,7 +973,7 @@ class MainWindow(QMainWindow):
             for j in range(len(self.sessions)):
                 if self._align_key(primary, j):
                     self.align_store.clear(self._align_key(primary, j))
-            self._align_version += 1
+            self.alignment.touch()
             self._strip_position = None
             self.update_alignment()
             self.refresh()
@@ -2014,8 +2011,7 @@ class MainWindow(QMainWindow):
             for pane in self.panes:
                 pane.invalidate()
                 pane.canvas.invalidate()
-        if compare.align_similarity != old.align_similarity:
-            self._align_version += 1            # notas novas: refaz o alinhamento por conteúdo
+        if self.alignment.set_options(compare.align_options):   # opções novas: refaz o alinhamento
             self.update_alignment()
             self.refresh()
         if compare.batch_size != old.batch_size:
@@ -2460,7 +2456,7 @@ class MainWindow(QMainWindow):
 
     def _after_scope_change(self, message: str = "") -> None:
         """Mudou o que entra na comparação: refaz o alinhamento, a comparação e o desenho."""
-        self._align_version += 1
+        self.alignment.touch()
         self._layouts_key = None
         self._batch_signature = None
         for pane in self.panes:
@@ -2579,22 +2575,24 @@ class MainWindow(QMainWindow):
         fa, fb = self.annotation_key(a), self.annotation_key(b)
         return AlignmentStore.key(fa, fb) if fa and fb else None
 
-    def _has_manual_alignment(self) -> bool:
+    @property
+    def align_store(self) -> AlignmentStore:
+        return self.alignment.store
+
+    def _align_keys(self) -> List[Optional[str]]:
         primary = self.reference_index()
-        return any(self.align_store.has_manual(k) for j in range(len(self.sessions))
-                   if (k := self._align_key(primary, j)))
+        return [self._align_key(primary, j) for j in range(len(self.sessions))]
+
+    def _has_manual_alignment(self) -> bool:
+        return self.alignment.has_manual(self._align_keys())
 
     def _pair_match(self, a: int, b: int) -> Optional[PairMatch]:
         ia, ib = self.compare_index(a), self.compare_index(b)
         if ia is None or ib is None or not ia.complete or not ib.complete:
             return None
-        key = (self._compare_fingerprint(a), self._compare_fingerprint(b), self.indexer.ocr_enabled,
-               self.indexer.ocr_language, self.compare.scope.key(), self.compare.align_similarity)
-        if key not in self._matches:
-            if len(self._matches) > 30:
-                self._matches.clear()
-            self._matches[key] = match_lines(ia, ib, self.compare.align_similarity / 100)
-        return self._matches[key]
+        context = (self._compare_fingerprint(a), self._compare_fingerprint(b), self.indexer.ocr_enabled,
+                   self.indexer.ocr_language, self.compare.scope.key())
+        return self.alignment.pair_match(ia, ib, context)
 
     def toggle_content_align(self) -> None:
         self.settings.setValue("view/content_align", self.act_content_align.isChecked())
@@ -2610,7 +2608,6 @@ class MainWindow(QMainWindow):
                 self.nav.set_rows(None, follow=primary)
             return
         pairs = {}
-        moved: List[Tuple[int, Move]] = []
         for j in range(len(self.sessions)):
             if j == primary:
                 continue
@@ -2620,10 +2617,10 @@ class MainWindow(QMainWindow):
                 if announce:
                     self.statusBar().showMessage(tr("Alinhando por conteúdo… aguardando a leitura dos PDFs."), 4000)
                 return   # tenta de novo quando a leitura terminar
-            pairs[j] = align_pages(match, self.align_store.manual_pages(key))
-            moved += [(j, move) for move in match.moves]
+            pairs[j] = (match, key)
+        result = self.alignment.align([s.page_count for s in self.sessions], primary, pairs)
+        rows, moved = result.rows, result.moved
         self._set_moved(moved)
-        rows = build_rows([s.page_count for s in self.sessions], primary, pairs)
         if rows != self.nav.rows:
             self.nav.set_rows(rows, follow=primary)
         if announce:
@@ -2702,7 +2699,7 @@ class MainWindow(QMainWindow):
         primary = self.reference_index()
         scales = [round(p.continuous_scale(self.zoom_mode), 4) for p in self.panes]
         aligned = self.nav.by_rows
-        key = (tuple(s.uid for s in self.sessions), tuple(scales), aligned, primary, self._align_version,
+        key = (tuple(s.uid for s in self.sessions), tuple(scales), aligned, primary, self.alignment.version,
                rows_key(self.nav.rows) if aligned else "", self.indexer.ocr_enabled)
         if key == self._layouts_key:
             return self._layouts
@@ -2822,9 +2819,7 @@ class MainWindow(QMainWindow):
         return max(self._layouts[index].scale if index < len(self._layouts) else 1.0, 1e-6)
 
     def _has_locked_gaps(self) -> bool:
-        primary = self.reference_index()
-        return any(self.align_store.has_locked(k) for j in range(len(self.sessions))
-                   if (k := self._align_key(primary, j)))
+        return self.alignment.has_locked(self._align_keys())
 
     def _on_gap_resized(self, index: int, page: int, y: float, manual_points: float) -> None:
         key = self._gap_key(index)
@@ -3105,7 +3100,7 @@ class MainWindow(QMainWindow):
         self._after_alignment_edit(tr("Trechos alinhados. Realinhar desfaz os ajustes manuais."))
 
     def _after_alignment_edit(self, message: str) -> None:
-        self._align_version += 1
+        self.alignment.touch()
         self.refresh()
         self.statusBar().showMessage(message, 5000)
 
