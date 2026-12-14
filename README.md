@@ -171,6 +171,53 @@ Only pages with images and no text go through OCR, which takes a few seconds per
 result is used for searching and comparing, and the PDF is not changed. Without Tesseract, the
 program says so and keeps working normally.
 
+## Use with Claude and other AI agents (MCP)
+
+PDF Compare includes an **MCP server** (Model Context Protocol), so Claude Desktop, Claude Code
+and other agents can use it on your computer. It runs as a separate process, from the source
+code, and talks to the agent over stdin/stdout. Files never leave your computer through it.
+
+| Tool | What it does |
+|---|---|
+| `pdf_info` | Pages, size, metadata, bookmarks and which pages have no text (probably scanned) |
+| `extract_text` | Text of chosen pages (`1-3, 7`) |
+| `search_pdfs` | Finds a word or phrase in 1 to 6 PDFs, with page and snippet |
+| `compare_pdfs` | Text differences between 2 to 6 versions (against a reference or in a chain), with the page and the text before and after. Accepts the comparison profiles and the "what does not count" options |
+| `save_difference_report` | Writes the difference report as PDF, HTML or CSV (never replaces a file unless asked) |
+| `visual_difference` | Areas that look different between two pages (images, signatures, stamps, scanned pages) |
+
+**Install** (once, in the project folder):
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-mcp.txt
+```
+
+**Claude Code** (replace the paths with your folder):
+
+```bash
+claude mcp add pdf-compare -- E:\Claude_Projects\pdf-compare\.venv\Scripts\python.exe E:\Claude_Projects\pdf-compare\run_mcp.py
+```
+
+**Claude Desktop:** **Settings › Developer › Edit Config** opens `claude_desktop_config.json`
+(`%APPDATA%\Claude`). Add the server and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "pdf-compare": {
+      "command": "E:\\Claude_Projects\\pdf-compare\\.venv\\Scripts\\python.exe",
+      "args": ["E:\\Claude_Projects\\pdf-compare\\run_mcp.py"]
+    }
+  }
+}
+```
+
+Then ask, for example: *"Compare E:\contracts\v1.pdf and E:\contracts\v2.pdf and list what changed"*.
+Paths must be absolute. Error messages follow `PDFCOMPARE_LANG` (`en` by default, `pt` for Portuguese).
+To try the server without Claude: `npx @modelcontextprotocol/inspector .venv\Scripts\python.exe run_mcp.py`.
+
 ## License
 
 Free software under the **GNU AGPL v3 or later** (file [LICENSE](LICENSE)). This license is
