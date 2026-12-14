@@ -2,10 +2,10 @@
 
 import json
 
-import anyio
 import pytest
 
 pytest.importorskip("mcp")
+anyio = pytest.importorskip("anyio")
 
 from mcp import Client  # noqa: E402
 
