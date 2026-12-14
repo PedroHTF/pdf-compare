@@ -3,6 +3,16 @@
 Cada versão tem um `### Resumo` (português) e um `### Summary` (inglês) curtos: eles viram o texto
 "O que mudou" / "What's new" da Release no GitHub (`tools/release_notes.py`). Os detalhes vêm depois.
 
+## [Não lançado]
+
+### Resumo
+
+- **Servidor MCP:** o Claude Desktop, o Claude Code e outros agentes de IA podem usar o PDF Compare para ver informações e o texto de PDFs, pesquisar, comparar versões, gravar o relatório de diferenças e achar diferenças visuais (`run_mcp.py`, veja o README).
+
+### Summary
+
+- **MCP server:** Claude Desktop, Claude Code and other AI agents can use PDF Compare to read PDF details and text, search, compare versions, save the difference report and find visual differences (`run_mcp.py`, see the README).
+
 ## [0.6.0] - 2026-12-12
 
 ### Resumo

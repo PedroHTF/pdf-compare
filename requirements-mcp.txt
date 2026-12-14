@@ -1,0 +1,4 @@
+# Servidor MCP (opcional): pip install -r requirements-mcp.txt
+# Não entra no executável do programa; só é preciso para rodar run_mcp.py.
+-r requirements.txt
+mcp>=2.3,<3

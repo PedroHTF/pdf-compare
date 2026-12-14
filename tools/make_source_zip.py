@@ -21,6 +21,7 @@ from app.legal import SOURCE_ZIP_NAME  # noqa: E402
 INCLUDE_FILES = [
     "LICENSE", "README.md", "README.pt-BR.md", "CHANGELOG.md", "run.py", "build.ps1", "installer.iss",
     "requirements.txt", "requirements-dev.txt", "requirements-lock.txt", ".gitignore",
+    "run_mcp.py", "requirements-mcp.txt",
 ]
 INCLUDE_DIRS = ["app", "tests", "tools", "licenses", "samples", ".github"]
 EXCLUDE_PARTS = {"__pycache__", ".pytest_cache"}

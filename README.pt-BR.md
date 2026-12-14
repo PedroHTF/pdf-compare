@@ -180,6 +180,53 @@ Só as páginas sem texto e com imagem passam pelo OCR, que leva alguns segundos
 resultado serve para pesquisar e comparar, e o PDF não é alterado. Sem o Tesseract, o programa
 avisa e continua funcionando normalmente.
 
+## Uso com o Claude e outros agentes de IA (MCP)
+
+O PDF Compare tem um **servidor MCP** (Model Context Protocol): o Claude Desktop, o Claude Code e
+outros agentes podem usá-lo no seu computador. Ele roda como um processo separado, a partir do
+código-fonte, e conversa com o agente pelo stdin/stdout. Os arquivos não saem do seu computador por ele.
+
+| Ferramenta | O que faz |
+|---|---|
+| `pdf_info` | Páginas, tamanho, metadados, marcadores e quais páginas não têm texto (provavelmente escaneadas) |
+| `extract_text` | Texto das páginas escolhidas (`1-3, 7`) |
+| `search_pdfs` | Procura uma palavra ou frase em 1 a 6 PDFs, com a página e o trecho |
+| `compare_pdfs` | Diferenças de texto entre 2 a 6 versões (com uma referência ou em cadeia), com a página e o texto antes e depois. Aceita os perfis de comparação e as opções de "o que não conta como diferença" |
+| `save_difference_report` | Grava o relatório de diferenças em PDF, HTML ou CSV (nunca substitui um arquivo sem pedir) |
+| `visual_difference` | Áreas com aparência diferente entre duas páginas (imagens, assinaturas, carimbos, páginas escaneadas) |
+
+**Instalar** (uma vez, na pasta do projeto):
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-mcp.txt
+```
+
+**Claude Code** (troque os caminhos pela sua pasta):
+
+```bash
+claude mcp add pdf-compare -- E:\Claude_Projects\pdf-compare\.venv\Scripts\python.exe E:\Claude_Projects\pdf-compare\run_mcp.py
+```
+
+**Claude Desktop:** **Settings › Developer › Edit Config** abre o `claude_desktop_config.json`
+(`%APPDATA%\Claude`). Inclua o servidor e reinicie o Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "pdf-compare": {
+      "command": "E:\\Claude_Projects\\pdf-compare\\.venv\\Scripts\\python.exe",
+      "args": ["E:\\Claude_Projects\\pdf-compare\\run_mcp.py"]
+    }
+  }
+}
+```
+
+Depois é só pedir, por exemplo: *"Compare E:\contratos\v1.pdf e E:\contratos\v2.pdf e liste o que mudou"*.
+Os caminhos precisam ser completos. As mensagens de erro seguem `PDFCOMPARE_LANG` (`en` por padrão, `pt` em português).
+Para testar o servidor sem o Claude: `npx @modelcontextprotocol/inspector .venv\Scripts\python.exe run_mcp.py`.
+
 ## Licença
 
 Software livre sob a **GNU AGPL v3 ou posterior** (arquivo [LICENSE](LICENSE)). A licença é
